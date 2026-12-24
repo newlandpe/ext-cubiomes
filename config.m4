@@ -14,11 +14,11 @@ if test "$PHP_CUBIOMES" != "no"; then
   CUBIOMES_CFLAGS="-std=gnu11 -O3 -fwrapv -fvisibility=hidden"
 
   PHP_NEW_EXTENSION(cubiomes,
-    php_cubiomes.c chunk_packer.c terrain_gen.c \
+    php_cubiomes.c chunk_packer.c terrain_gen.c features.c structures.c \
     noise.c biomes.c layers.c \
-    biomenoise.c generator.c,
+    biomenoise.c generator.c finders.c,
     $ext_shared,, $CUBIOMES_CFLAGS)
 
-  PHP_ADD_BUILD_DIR($ext_builddir/cubiomes)
+  PHP_ADD_BUILD_DIR($ext_builddir)
   PHP_ADD_EXTENSION_DEP(cubiomes, chunkutils2)
 fi

@@ -30,9 +30,19 @@ static const char *const CB_BLOCK_KEYS[CB_BLOCK_COUNT] = {
     "gravel", "snow", "snow_block", "ice", "packed_ice", "lava", "sandstone",
     "red_sand", "terracotta", "orange_terracotta", "mycelium", "podzol", "mud",
     "calcite",
+    "coal_ore", "deepslate_coal_ore", "iron_ore", "deepslate_iron_ore",
+    "gold_ore", "deepslate_gold_ore", "diamond_ore", "deepslate_diamond_ore",
+    "redstone_ore", "deepslate_redstone_ore", "lapis_ore", "deepslate_lapis_ore",
+    "copper_ore", "deepslate_copper_ore", "emerald_ore", "deepslate_emerald_ore",
+    "oak_log", "oak_leaves", "birch_log", "birch_leaves", "spruce_log", "spruce_leaves",
+    "jungle_log", "jungle_leaves", "acacia_log", "acacia_leaves",
+    "dark_oak_log", "dark_oak_leaves", "cherry_log", "cherry_leaves",
+    "mangrove_log", "mangrove_leaves",
+    "short_grass", "fern", "poppy", "dandelion", "sugar_cane", "cactus", "dead_bush",
 };
 
-/* fallback for each optional key; always refers to an earlier entry */
+/* fallback for each optional key; always refers to an earlier entry.
+ * Unlisted keys fall back to air, which disables that tree or plant. */
 static const uint8_t CB_FALLBACK[CB_BLOCK_COUNT] = {
     [CB_SNOW_BLOCK] = CB_SNOW,        [CB_ICE] = CB_WATER,
     [CB_PACKED_ICE] = CB_ICE,         [CB_LAVA] = CB_AIR,
@@ -40,6 +50,10 @@ static const uint8_t CB_FALLBACK[CB_BLOCK_COUNT] = {
     [CB_TERRACOTTA] = CB_STONE,       [CB_ORANGE_TERRACOTTA] = CB_TERRACOTTA,
     [CB_MYCELIUM] = CB_GRASS,         [CB_PODZOL] = CB_GRASS,
     [CB_MUD] = CB_DIRT,               [CB_CALCITE] = CB_STONE,
+#define ORE(name) [CB_##name##_ORE] = CB_STONE, [CB_DEEPSLATE_##name##_ORE] = CB_DEEPSLATE
+    ORE(COAL), ORE(IRON), ORE(GOLD), ORE(DIAMOND), ORE(REDSTONE), ORE(LAPIS),
+    ORE(COPPER), ORE(EMERALD),
+#undef ORE
 };
 
 typedef struct {

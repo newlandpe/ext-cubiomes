@@ -12,15 +12,10 @@
 #include <math.h>
 #include <string.h>
 
-#include "terrain_gen.h"
+#include "terrain_internal.h"
 
-#define BEDROCK_TOP (-60)
 #define LAVA_LEVEL  (-55)
 #define CAVE_NY     (CB_HEIGHT / 4 + 1)
-
-typedef struct {
-    double c, e, w, base;
-} Climate;
 
 /* ---- helpers ------------------------------------------------------------ */
 
@@ -29,27 +24,10 @@ static inline double clampd(double v, double lo, double hi)
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
-static inline double lerpd(double t, double a, double b)
-{
-    return a + t * (b - a);
-}
-
 static inline double smooth(double v, double edge0, double edge1)
 {
     double t = clampd((v - edge0) / (edge1 - edge0), 0.0, 1.0);
     return t * t * (3.0 - 2.0 * t);
-}
-
-/* splitmix64 finalizer: positional randomness without any state */
-static inline uint64_t pos_hash(uint64_t seed, int x, int y, int z)
-{
-    uint64_t h = seed;
-    h ^= (uint64_t) (int64_t) x * 0x9E3779B97F4A7C15ULL;
-    h ^= (uint64_t) (int64_t) y * 0xC2B2AE3D27D4EB4FULL;
-    h ^= (uint64_t) (int64_t) z * 0x165667B19E3779F9ULL;
-    h = (h ^ (h >> 30)) * 0xBF58476D1CE4E5B9ULL;
-    h = (h ^ (h >> 27)) * 0x94D049BB133111EBULL;
-    return h ^ (h >> 31);
 }
 
 /* ---- setup -------------------------------------------------------------- */
@@ -90,7 +68,7 @@ static Climate sample_climate(const TerrainGen *tg, int qx, int qz, int64_t np[6
     return cl;
 }
 
-static double column_height(const TerrainGen *tg, const Climate *cl, int x, int z)
+double cb_column_height(const TerrainGen *tg, const Climate *cl, int x, int z)
 {
     double pv = 1.0 - fabs(3.0 * fabs(cl->w) - 2.0);
     double inland = smooth(cl->c, -0.11, 0.3);
@@ -114,21 +92,6 @@ static double column_height(const TerrainGen *tg, const Climate *cl, int x, int 
     return clampd(h, -48.0, 310.0);
 }
 
-static Climate climate_lerp(const Climate q[5][5], int x, int z)
-{
-    int ix = x >> 2, iz = z >> 2;
-    double fx = (x & 3) / 4.0, fz = (z & 3) / 4.0;
-    Climate r;
-#define BILERP(f) lerpd(fx, lerpd(fz, q[ix][iz].f, q[ix][iz + 1].f), \
-                            lerpd(fz, q[ix + 1][iz].f, q[ix + 1][iz + 1].f))
-    r.c = BILERP(c);
-    r.e = BILERP(e);
-    r.w = BILERP(w);
-    r.base = BILERP(base);
-#undef BILERP
-    return r;
-}
-
 int terrain_surface_height(const TerrainGen *tg, int x, int z)
 {
     Climate q[5][5];
@@ -143,8 +106,8 @@ int terrain_surface_height(const TerrainGen *tg, int x, int z)
             q[i][k] = sample_climate(tg, qx0 + i, qz0 + k, np);
         }
     }
-    Climate cl = climate_lerp((const Climate (*)[5]) q, lx, lz);
-    return (int) floor(column_height(tg, &cl, x, z));
+    Climate cl = cb_climate_lerp(&q[0][0], 5, lx, lz);
+    return (int) floor(cb_column_height(tg, &cl, x, z));
 }
 
 int terrain_java_biome(const TerrainGen *tg, int x, int y, int z)
@@ -154,15 +117,9 @@ int terrain_java_biome(const TerrainGen *tg, int x, int y, int z)
 
 /* ---- surface rules ------------------------------------------------------ */
 
-typedef struct {
-    uint8_t top, filler, under_water;
-    uint8_t depth;          /* number of filler blocks below the top one */
-    uint8_t cold;           /* snow cover and surface ice */
-} Surface;
-
-static Surface surface_for(int biome)
+CbSurface cb_surface_for(int biome)
 {
-    Surface s = {CB_GRASS, CB_DIRT, CB_DIRT, 3, 0};
+    CbSurface s = {CB_GRASS, CB_DIRT, CB_DIRT, 3, 0};
 
     switch (biome) {
         case desert: case desert_hills: case desert_lakes:
@@ -215,7 +172,7 @@ static Surface surface_for(int biome)
 static void fill_column(const TerrainGen *tg, uint8_t *col, int x, int z,
                         int height, int biome)
 {
-    Surface s = surface_for(biome);
+    CbSurface s = cb_surface_for(biome);
     int submerged = height < CB_SEA_LEVEL;
 
     for (int y = CB_MIN_Y; y <= height; y++) {
@@ -240,7 +197,7 @@ static void fill_column(const TerrainGen *tg, uint8_t *col, int x, int z,
         }
 
         if (y == CB_MIN_Y
-            || (y <= BEDROCK_TOP && pos_hash(tg->seed, x, y, z) % 5 >= (uint64_t) (y - CB_MIN_Y))) {
+            || (y <= CB_BEDROCK_TOP && pos_hash(tg->seed, x, y, z) % 5 >= (uint64_t) (y - CB_MIN_Y))) {
             b = CB_BEDROCK;
         }
         col[y - CB_MIN_Y] = b;
@@ -287,23 +244,33 @@ static inline double trilerp(const float v[5][5][CAVE_NY], int ix, int iz, int j
 #undef EDGE
 }
 
+/* y must be in (CB_BEDROCK_TOP, height] */
+static inline int under_water_lid(int y, int height, int near_water)
+{
+    /* keep a lid under oceans and rivers so no dry pockets open into water */
+    return near_water && y > (height < CB_SEA_LEVEL ? height : CB_SEA_LEVEL) - 8;
+}
+
+static inline double cave_threshold(int y, int height)
+{
+    /* large caverns get rarer close to the surface */
+    return 0.38 + (height - y < 24 ? (24 - (height - y)) * 0.015 : 0.0);
+}
+
 static void carve_column(const CaveLattice *lat, uint8_t *col, int x, int z,
                          int height, int near_water)
 {
     int ix = x >> 2, iz = z >> 2;
     double fx = (x & 3) / 4.0, fz = (z & 3) / 4.0;
 
-    for (int y = BEDROCK_TOP + 1; y <= height; y++) {
-        /* keep a lid under oceans and rivers so no dry pockets open into water */
-        if (near_water && y > (height < CB_SEA_LEVEL ? height : CB_SEA_LEVEL) - 8) {
+    for (int y = CB_BEDROCK_TOP + 1; y <= height; y++) {
+        if (under_water_lid(y, height, near_water)) {
             break;
         }
         int j = (y - CB_MIN_Y) >> 2;
         double fy = ((y - CB_MIN_Y) & 3) / 4.0;
 
-        /* large caverns get rarer close to the surface */
-        double threshold = 0.38 + (height - y < 24 ? (24 - (height - y)) * 0.015 : 0.0);
-        int carve = trilerp(lat->cheese, ix, iz, j, fx, fz, fy) > threshold;
+        int carve = trilerp(lat->cheese, ix, iz, j, fx, fz, fy) > cave_threshold(y, height);
         if (!carve) {
             double a = trilerp(lat->a, ix, iz, j, fx, fz, fy);
             double b = trilerp(lat->b, ix, iz, j, fx, fz, fy);
@@ -320,36 +287,70 @@ static void carve_column(const CaveLattice *lat, uint8_t *col, int x, int z,
     }
 }
 
+/* Same answer as carve_column() for one block anywhere in the world. */
+int cb_is_carved(const TerrainGen *tg, int x, int y, int z, int height, int near_water)
+{
+    if (y <= CB_BEDROCK_TOP || y > height || under_water_lid(y, height, near_water)) {
+        return 0;
+    }
+    const int x0 = x - (x & 3), z0 = z - (z & 3), y0 = y - ((y - CB_MIN_Y) & 3);
+    const double fx = (x & 3) / 4.0, fz = (z & 3) / 4.0, fy = ((y - CB_MIN_Y) & 3) / 4.0;
+    const OctaveNoise *noise[3] = {&tg->cheese, &tg->spag_a, &tg->spag_b};
+    const double scale[3] = {1.6, 1.3, 1.3};
+    double v[3];
+
+    for (int n = 0; n < 3; n++) {
+        double edge[2][2];
+        for (int i = 0; i < 2; i++) {
+            for (int k = 0; k < 2; k++) {
+                double lo = (float) sampleOctave(noise[n], x0 + i * 4, y0 * scale[n], z0 + k * 4);
+                double hi = (float) sampleOctave(noise[n], x0 + i * 4, (y0 + 4) * scale[n], z0 + k * 4);
+                edge[i][k] = lerpd(fy, lo, hi);
+            }
+        }
+        v[n] = lerpd(fx, lerpd(fz, edge[0][0], edge[0][1]), lerpd(fz, edge[1][0], edge[1][1]));
+        if (n == 0 && v[0] > cave_threshold(y, height)) {
+            return 1;
+        }
+    }
+    return v[1] * v[1] + v[2] * v[2] < 0.0080;
+}
+
 /* ---- chunk -------------------------------------------------------------- */
 
 void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int chunk_z)
 {
     const int bx = chunk_x * 16, bz = chunk_z * 16;
     const int qx0 = chunk_x * 4, qz0 = chunk_z * 4;
-    Climate q[5][5];
+    CbArea area;
     int64_t np[6];
-    int surface_biome[4][4];
     int heights[16][16];
     CaveLattice lat;
 
-    /* 2D climate on the 5x5 quart lattice; 3D biomes for the 4x4 cells */
-    for (int i = 0; i < 5; i++) {
-        for (int k = 0; k < 5; k++) {
-            q[i][k] = sample_climate(tg, qx0 + i, qz0 + k, np);
-            if (i == 4 || k == 4) {
-                continue;
-            }
+    area.bx = bx;
+    area.bz = bz;
+
+    /* 2D climate and surface biomes on the quart lattice, including a margin
+     * for features rooted in neighbouring chunks; 3D biomes for the chunk */
+    for (int i = 0; i < CB_LATTICE; i++) {
+        for (int k = 0; k < CB_LATTICE; k++) {
+            const int qi = i - CB_LATTICE_PAD, qk = k - CB_LATTICE_PAD;
+            area.q[i][k] = sample_climate(tg, qx0 + qi, qz0 + qk, np);
+
             const int64_t depth0 = np[NP_DEPTH];
             uint64_t dat = 0;
 
             np[NP_DEPTH] = 0;
-            surface_biome[i][k] = climateToBiome(tg->gen.mc, (const uint64_t *) np, NULL);
+            area.biome[i][k] = climateToBiome(tg->gen.mc, (const uint64_t *) np, NULL);
 
+            if (qi < 0 || qi >= 4 || qk < 0 || qk >= 4) {
+                continue;
+            }
             for (int j = 0; j < CB_BIOME_QY; j++) {
                 int qy = CB_MIN_Y / 4 + j;
                 /* one quart is 4 blocks: depth changes by 10000 * 4 / 128 */
                 np[NP_DEPTH] = depth0 - (int64_t) (qy * 312.5);
-                out->biomes[i][k][j] = (int16_t) climateToBiome(
+                out->biomes[qi][qk][j] = (int16_t) climateToBiome(
                     tg->gen.mc, (const uint64_t *) np, &dat);
             }
         }
@@ -358,8 +359,7 @@ void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int 
     int max_height = CB_SEA_LEVEL;
     for (int x = 0; x < 16; x++) {
         for (int z = 0; z < 16; z++) {
-            Climate cl = climate_lerp((const Climate (*)[5]) q, x, z);
-            heights[x][z] = (int) floor(column_height(tg, &cl, bx + x, bz + z));
+            heights[x][z] = cb_area_height(tg, &area, x, z);
             if (heights[x][z] > max_height) {
                 max_height = heights[x][z];
             }
@@ -373,12 +373,12 @@ void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int 
         for (int z = 0; z < 16; z++) {
             uint8_t *col = out->blocks + CB_COLUMN_INDEX(x, z);
             int h = heights[x][z];
-            int ix = x >> 2, iz = z >> 2;
-            double low = fmin(fmin(q[ix][iz].base, q[ix + 1][iz].base),
-                              fmin(q[ix][iz + 1].base, q[ix + 1][iz + 1].base));
-
-            fill_column(tg, col, bx + x, bz + z, h, surface_biome[ix][iz]);
-            carve_column(&lat, col, x, z, h, h < 68 || low < 68.0);
+            fill_column(tg, col, bx + x, bz + z, h, cb_area_biome(&area, x, z));
+            carve_column(&lat, col, x, z, h, cb_area_near_water(&area, x, z, h));
         }
     }
+
+    cb_place_ores(tg, out, &area);
+    cb_place_trees(tg, out, &area);
+    cb_place_plants(tg, out, &area);
 }

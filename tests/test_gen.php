@@ -12,12 +12,8 @@ declare(strict_types=1);
 use Cubiomes\WorldGenerator;
 use pocketmine\world\format\PalettedBlockArray;
 
-$failures = 0;
-function check(bool $ok, string $what) : void{
-	global $failures;
-	echo ($ok ? "  ok   " : "  FAIL ") . $what . "\n";
-	$failures += $ok ? 0 : 1;
-}
+require __DIR__ . "/common.php";
+
 function throws(string $class, Closure $f, string $what) : void{
 	try{
 		$f();
@@ -34,29 +30,16 @@ function column(array $blocks, int $x, int $z) : array{
 	}
 	return $out;
 }
-function fingerprint(array $result) : string{
-	$data = "";
-	foreach($result as $set){
-		foreach($set as $array){
-			$data .= implode(",", $array->getPalette()) . ":" . $array->getWordArray() . ";";
-		}
-	}
-	return hash("sha256", $data);
-}
-
 if(!extension_loaded("cubiomes")){
 	fwrite(STDERR, "ext-cubiomes is not loaded\n");
 	exit(2);
 }
 
 // Arbitrary, distinct fake state IDs: the extension must treat them as opaque.
-$names = ["air", "stone", "deepslate", "bedrock", "water", "grass", "dirt", "sand", "gravel", "snow",
-	"snow_block", "ice", "packed_ice", "lava", "sandstone", "red_sand", "terracotta",
-	"orange_terracotta", "mycelium", "podzol", "mud", "calcite"];
-$map = [];
-foreach($names as $i => $n){
-	$map[$n] = 1000 + $i * 7;
-}
+$map = blockMap();
+$logs = array_values(preg_grep('/_log$/', array_keys($map)));
+$leaves = array_values(preg_grep('/_leaves$/', array_keys($map)));
+$plants = ["short_grass", "fern", "poppy", "dandelion", "sugar_cane", "cactus", "dead_bush"];
 $nameOf = array_flip($map);
 
 echo "-- API and argument validation\n";
@@ -112,12 +95,14 @@ foreach($coords as [$cx, $cz]){
 			$bedrockFloor = $bedrockFloor && $col[-64] === $map["bedrock"];
 			foreach($col as $y => $id){
 				$n = $nameOf[$id];
+				$feature = in_array($n, $logs, true) || in_array($n, $leaves, true) || in_array($n, $plants, true);
 				$snowRule = $snowRule && !($n === "snow" && $col[$y - 1] === $map["air"]);
 				$counts[$n] = ($counts[$n] ?? 0) + 1;
-				$deepslateRule = $deepslateRule && !($n === "deepslate" && $y >= 0) && !($n === "stone" && $y < 0);
+				$deepslateRule = $deepslateRule && !($n === "deepslate" && $y >= 0) && !($n === "stone" && $y < 0)
+					&& !(str_ends_with($n, "_ore") && str_starts_with($n, "deepslate_") !== ($y < 0));
 				$waterRule = $waterRule && !(($n === "water" || $n === "ice") && ($y > 62 || $y <= $h));
 				if($y > $h + 1){
-					$surface = $surface && ($n === "air" || $y <= 62);
+					$surface = $surface && ($n === "air" || $y <= 62 || $feature);
 				}
 				if($y > -60 && $y <= $h){
 					++$underground;
@@ -140,7 +125,7 @@ check($snowRule, "no snow layer floating over air");
 check($bedrockFloor, "bedrock floor at y=-64");
 check($deepslateRule, "deepslate below y=0, stone only at y>=0");
 check($waterRule, "water/ice only above the terrain and at y<=62");
-check($surface, "nothing but water above the surface height (+1 snow layer)");
+check($surface, "nothing but water, snow, trees and plants above the surface height");
 check($biomeMismatch <= $biomeTotal / 500, "biomes agree with direct cubiomes sampling ($biomeMismatch/$biomeTotal differ)");
 $ratio = $carved / max(1, $underground);
 check($ratio > 0.03 && $ratio < 0.25, sprintf("cave volume %.1f%% of underground", $ratio * 100));
@@ -206,5 +191,4 @@ $run(5, 5 + $iterations);
 $delta = memory_get_usage() - $before;
 check($delta < 4096, "memory delta after $iterations create/generate/destroy cycles: $delta bytes");
 
-echo $failures === 0 ? "\nALL TESTS PASSED\n" : "\n$failures FAILURE(S)\n";
-exit($failures === 0 ? 0 : 1);
+finish();

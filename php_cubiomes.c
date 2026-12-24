@@ -49,7 +49,6 @@ typedef struct {
     zend_object std;                  /* must be last */
 } cb_object;
 
-static zend_class_entry *cb_ce;
 static zend_object_handlers cb_handlers; /* written once in MINIT only */
 
 static inline cb_object *cb_from_obj(zend_object *obj)
@@ -290,7 +289,7 @@ static PHP_MINIT_FUNCTION(cubiomes)
     zend_class_entry ce;
 
     INIT_NS_CLASS_ENTRY(ce, "Cubiomes", "WorldGenerator", cb_methods);
-    cb_ce = zend_register_internal_class_ex(&ce, NULL);
+    zend_class_entry *cb_ce = zend_register_internal_class_ex(&ce, NULL);
     cb_ce->ce_flags |= ZEND_ACC_FINAL | ZEND_ACC_NOT_SERIALIZABLE | ZEND_ACC_NO_DYNAMIC_PROPERTIES;
     cb_ce->create_object = cb_create_object;
 

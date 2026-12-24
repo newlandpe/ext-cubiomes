@@ -1,0 +1,178 @@
+/*
+ * Packs generated data into pocketmine\world\format\PalettedBlockArray
+ * (ext-chunkutils2) through PalettedBlockArray::fromData().
+ *
+ * Layout: entry index is (x << 8) | (z << 4) | y; entries are stored LSB first
+ * in native-endian 32-bit words and never straddle a word boundary.
+ */
+#ifdef HAVE_CONFIG_H
+# include "config.h"
+#endif
+
+#include <string.h>
+
+#include "php.h"
+#include "zend_exceptions.h"
+
+#include "biome_map.h"
+#include "chunk_packer.h"
+
+#define ENTRIES 4096
+
+typedef struct {
+    uint32_t values[CB_BIOME_QY];   /* big enough for blocks and biomes */
+    uint32_t count;
+} Palette;
+
+static uint16_t palette_add(Palette *p, uint32_t value)
+{
+    for (uint32_t i = 0; i < p->count; i++) {
+        if (p->values[i] == value) {
+            return (uint16_t) i;
+        }
+    }
+    p->values[p->count] = value;
+    return (uint16_t) p->count++;
+}
+
+static uint32_t bits_for(uint32_t palette_size)
+{
+    static const uint8_t allowed[] = {0, 1, 2, 3, 4, 5, 6, 8, 16};
+    size_t i = 0;
+    while ((1u << allowed[i]) < palette_size) {
+        i++;
+    }
+    return allowed[i];
+}
+
+static zend_string *pack_words(const uint16_t *indices, uint32_t bits)
+{
+    if (bits == 0) {
+        return ZSTR_EMPTY_ALLOC();
+    }
+    const uint32_t per_word = 32 / bits;
+    const uint32_t words = (ENTRIES + per_word - 1) / per_word;
+    zend_string *str = zend_string_alloc(words * sizeof(uint32_t), 0);
+    char *dst = ZSTR_VAL(str);
+
+    for (uint32_t w = 0, i = 0; w < words; w++) {
+        uint32_t word = 0;
+        for (uint32_t n = 0; n < per_word && i < ENTRIES; n++, i++) {
+            word |= (uint32_t) indices[i] << (n * bits);
+        }
+        memcpy(dst + w * sizeof(word), &word, sizeof(word));
+    }
+    ZSTR_VAL(str)[ZSTR_LEN(str)] = '\0';
+    return str;
+}
+
+static zend_result add_paletted_array(zend_class_entry *ce, zend_function *from_data,
+                                      zval *target, int sub_y,
+                                      const uint16_t *indices, const Palette *palette)
+{
+    const uint32_t bits = bits_for(palette->count);
+    zval params[3], result;
+
+    ZVAL_LONG(&params[0], bits);
+    ZVAL_STR(&params[1], pack_words(indices, bits));
+    array_init_size(&params[2], palette->count);
+    for (uint32_t i = 0; i < palette->count; i++) {
+        add_next_index_long(&params[2], (zend_long) palette->values[i]);
+    }
+
+    ZVAL_UNDEF(&result);
+    zend_call_known_function(from_data, NULL, ce, &result, 3, params, NULL);
+
+    zval_ptr_dtor(&params[1]);
+    zval_ptr_dtor(&params[2]);
+
+    if (EG(exception) || Z_TYPE(result) != IS_OBJECT) {
+        zval_ptr_dtor(&result);
+        if (!EG(exception)) {
+            zend_throw_error(NULL, "PalettedBlockArray::fromData() did not return an object");
+        }
+        return FAILURE;
+    }
+    zend_hash_index_add_new(Z_ARRVAL_P(target), (zend_ulong) (zend_long) sub_y, &result);
+    return SUCCESS;
+}
+
+zend_result cb_pack_chunk(const TerrainChunk *chunk, const uint32_t *state_ids,
+                          zval *return_value)
+{
+    zend_string *name = zend_string_init(ZEND_STRL("pocketmine\\world\\format\\PalettedBlockArray"), 0);
+    /* looked up per call: class entries must not be cached across threads */
+    zend_class_entry *ce = zend_lookup_class(name);
+    zend_string_release(name);
+
+    zend_function *from_data = ce == NULL ? NULL :
+        zend_hash_str_find_ptr(&ce->function_table, ZEND_STRL("fromdata"));
+    if (from_data == NULL) {
+        if (!EG(exception)) {
+            zend_throw_error(NULL, "PalettedBlockArray::fromData() is unavailable; is ext-chunkutils2 loaded?");
+        }
+        return FAILURE;
+    }
+
+    zval blocks, biomes;
+    array_init_size(&blocks, CB_SUBCHUNKS);
+    array_init_size(&biomes, CB_SUBCHUNKS);
+
+    uint16_t indices[ENTRIES];
+    Palette palette;
+
+    for (int s = 0; s < CB_SUBCHUNKS; s++) {
+        /* blocks: kinds sharing a state id collapse into one palette entry */
+        int16_t slot[CB_BLOCK_COUNT];
+        memset(slot, -1, sizeof(slot));
+        palette.count = 0;
+
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                const uint8_t *src = chunk->blocks + CB_COLUMN_INDEX(x, z) + s * 16;
+                uint16_t *dst = indices + ((x << 8) | (z << 4));
+                for (int y = 0; y < 16; y++) {
+                    const uint8_t kind = src[y];
+                    if (slot[kind] < 0) {
+                        slot[kind] = (int16_t) palette_add(&palette, state_ids[kind]);
+                    }
+                    dst[y] = (uint16_t) slot[kind];
+                }
+            }
+        }
+        if (add_paletted_array(ce, from_data, &blocks, CB_MIN_SUBY + s, indices, &palette) == FAILURE) {
+            goto failure;
+        }
+
+        /* biomes: expand the 4x4x4 cells */
+        palette.count = 0;
+        for (int qx = 0; qx < 4; qx++) {
+            for (int qz = 0; qz < 4; qz++) {
+                for (int qy = 0; qy < 4; qy++) {
+                    const uint16_t idx = palette_add(&palette,
+                        cb_bedrock_biome(chunk->biomes[qx][qz][s * 4 + qy]));
+                    for (int x = qx * 4; x < qx * 4 + 4; x++) {
+                        for (int z = qz * 4; z < qz * 4 + 4; z++) {
+                            for (int y = qy * 4; y < qy * 4 + 4; y++) {
+                                indices[(x << 8) | (z << 4) | y] = idx;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (add_paletted_array(ce, from_data, &biomes, CB_MIN_SUBY + s, indices, &palette) == FAILURE) {
+            goto failure;
+        }
+    }
+
+    array_init_size(return_value, 2);
+    add_next_index_zval(return_value, &blocks);
+    add_next_index_zval(return_value, &biomes);
+    return SUCCESS;
+
+failure:
+    zval_ptr_dtor(&blocks);
+    zval_ptr_dtor(&biomes);
+    return FAILURE;
+}

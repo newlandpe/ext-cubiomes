@@ -1,0 +1,199 @@
+<?php
+/**
+ * CLI test for ext-cubiomes.
+ *
+ *   php -d extension=./modules/cubiomes.so tests/test_gen.php
+ *
+ * Environment: CB_CHUNKS (leak-loop iterations, default 100),
+ *              PM_SRC (PocketMine-MP root, enables the BiomeIds cross-check).
+ */
+declare(strict_types=1);
+
+use Cubiomes\WorldGenerator;
+use pocketmine\world\format\PalettedBlockArray;
+
+$failures = 0;
+function check(bool $ok, string $what) : void{
+	global $failures;
+	echo ($ok ? "  ok   " : "  FAIL ") . $what . "\n";
+	$failures += $ok ? 0 : 1;
+}
+function throws(string $class, Closure $f, string $what) : void{
+	try{
+		$f();
+		check(false, "$what (nothing thrown)");
+	}catch(Throwable $e){
+		check($e instanceof $class, "$what: " . get_class($e) . ": " . $e->getMessage());
+	}
+}
+/** @return int[] state IDs of one column, indexed by world Y */
+function column(array $blocks, int $x, int $z) : array{
+	$out = [];
+	for($y = -64; $y < 320; ++$y){
+		$out[$y] = $blocks[$y >> 4]->get($x, $y & 15, $z);
+	}
+	return $out;
+}
+function fingerprint(array $result) : string{
+	$data = "";
+	foreach($result as $set){
+		foreach($set as $array){
+			$data .= implode(",", $array->getPalette()) . ":" . $array->getWordArray() . ";";
+		}
+	}
+	return hash("sha256", $data);
+}
+
+if(!extension_loaded("cubiomes")){
+	fwrite(STDERR, "ext-cubiomes is not loaded\n");
+	exit(2);
+}
+
+// Arbitrary, distinct fake state IDs: the extension must treat them as opaque.
+$names = ["air", "stone", "deepslate", "bedrock", "water", "grass", "dirt", "sand", "gravel", "snow",
+	"snow_block", "ice", "packed_ice", "lava", "sandstone", "red_sand", "terracotta",
+	"orange_terracotta", "mycelium", "podzol", "mud", "calcite"];
+$map = [];
+foreach($names as $i => $n){
+	$map[$n] = 1000 + $i * 7;
+}
+$nameOf = array_flip($map);
+
+echo "-- API and argument validation\n";
+throws(ValueError::class, fn() => new WorldGenerator(1, array_diff_key($map, ["water" => 0])), "missing required key");
+throws(ValueError::class, fn() => new WorldGenerator(1, $map + ["stnoe" => 1]), "unknown key");
+throws(ValueError::class, fn() => new WorldGenerator(1, [5] + $map), "integer key");
+throws(ValueError::class, fn() => new WorldGenerator(1, ["air" => -1] + $map), "negative state ID");
+throws(ValueError::class, fn() => new WorldGenerator(1, ["air" => "0"] + $map), "string state ID");
+throws(ValueError::class, fn() => new WorldGenerator(1, $map, Cubiomes\MC_1_18 - 1), "pre-1.18 version");
+throws(ValueError::class, fn() => new WorldGenerator(1, $map, 9999), "unknown version");
+
+$gen = new WorldGenerator(12345, $map);
+throws(Error::class, fn() => $gen->__construct(1, $map), "double construction");
+throws(Error::class, fn() => clone $gen, "clone");
+throws(Exception::class, fn() => serialize($gen), "serialize");
+throws(ValueError::class, fn() => $gen->generateChunk(PHP_INT_MAX, 0), "chunk X out of range");
+throws(ValueError::class, fn() => $gen->getJavaBiomeAt(0, 320, 0), "Y out of range");
+new WorldGenerator(1, array_slice($map, 0, 10, true)); // optional keys fall back
+new WorldGenerator(PHP_INT_MIN, $map, Cubiomes\MC_1_18);
+check(true, "required-only map and extreme seed accepted");
+
+echo "-- Chunk structure and contents\n";
+$counts = [];
+$shape = $bedrockFloor = $deepslateRule = $waterRule = $surface = true;
+$biomeMismatch = $biomeTotal = $underground = $carved = 0;
+$time = 0.0;
+$coords = [[0, 0], [-1, -1], [1, 0], [37, -81], [-200, 150], [1000, 1000], [-5000, 12], [63, 64]];
+foreach($coords as [$cx, $cz]){
+	$t = hrtime(true);
+	[$blocks, $biomes] = $gen->generateChunk($cx, $cz);
+	$time += (hrtime(true) - $t) / 1e6;
+
+	foreach([$blocks, $biomes] as $set){
+		$shape = $shape && array_keys($set) === range(-4, 19);
+		foreach($set as $array){
+			$shape = $shape && $array instanceof PalettedBlockArray
+				&& strlen($array->getWordArray()) === PalettedBlockArray::getExpectedWordArraySize($array->getBitsPerBlock());
+		}
+	}
+	for($x = 0; $x < 16; ++$x){
+		for($z = 0; $z < 16; ++$z){
+			$col = column($blocks, $x, $z);
+			$h = $gen->getSurfaceHeight($cx * 16 + $x, $cz * 16 + $z);
+			$bedrockFloor = $bedrockFloor && $col[-64] === $map["bedrock"];
+			foreach($col as $y => $id){
+				$n = $nameOf[$id];
+				$counts[$n] = ($counts[$n] ?? 0) + 1;
+				$deepslateRule = $deepslateRule && !($n === "deepslate" && $y >= 0) && !($n === "stone" && $y < 0);
+				$waterRule = $waterRule && !(($n === "water" || $n === "ice") && ($y > 62 || $y <= $h));
+				if($y > $h + 1){
+					$surface = $surface && ($n === "air" || $y <= 62);
+				}
+				if($y > -60 && $y <= $h){
+					++$underground;
+					$carved += ($n === "air" || $n === "lava") ? 1 : 0;
+				}
+			}
+		}
+	}
+	for($i = 0; $i < 64 * 6; ++$i){
+		$x = ($i * 5) % 16;
+		$z = ($i * 11) % 16;
+		$y = -64 + (($i * 13) % 384);
+		$expected = WorldGenerator::javaToBedrockBiome($gen->getJavaBiomeAt($cx * 16 + $x, $y, $cz * 16 + $z));
+		$biomeMismatch += $biomes[$y >> 4]->get($x, $y & 15, $z) === $expected ? 0 : 1;
+		++$biomeTotal;
+	}
+}
+check($shape, "24 block + 24 biome PalettedBlockArrays keyed -4..19 with exact word array sizes");
+check($bedrockFloor, "bedrock floor at y=-64");
+check($deepslateRule, "deepslate below y=0, stone only at y>=0");
+check($waterRule, "water/ice only above the terrain and at y<=62");
+check($surface, "nothing but water above the surface height (+1 snow layer)");
+check($biomeMismatch <= $biomeTotal / 500, "biomes agree with direct cubiomes sampling ($biomeMismatch/$biomeTotal differ)");
+$ratio = $carved / max(1, $underground);
+check($ratio > 0.03 && $ratio < 0.25, sprintf("cave volume %.1f%% of underground", $ratio * 100));
+arsort($counts);
+echo "       blocks: " . implode(" ", array_map(fn($k, $v) => "$k=$v", array_keys($counts), $counts)) . "\n";
+printf("       %.2f ms per chunk\n", $time / count($coords));
+
+echo "-- Determinism\n";
+$a = new WorldGenerator(12345, $map);
+$b = new WorldGenerator(12345, $map);
+$b->generateChunk(500, -500); // different history must not matter
+check(fingerprint($a->generateChunk(3, 4)) === fingerprint($b->generateChunk(3, 4)), "same seed, same chunk");
+check(fingerprint($a->generateChunk(3, 4)) !== fingerprint((new WorldGenerator(54321, $map))->generateChunk(3, 4)), "other seed, other chunk");
+
+echo "-- World-scale variety\n";
+$seen = [];
+$minH = PHP_INT_MAX;
+$maxH = PHP_INT_MIN;
+for($x = -8000; $x <= 8000; $x += 250){
+	for($z = -8000; $z <= 8000; $z += 250){
+		$h = $gen->getSurfaceHeight($x, $z);
+		$minH = min($minH, $h);
+		$maxH = max($maxH, $h);
+		$seen[$gen->getJavaBiomeAt($x, max(-64, min(319, $h)), $z)] = true;
+	}
+}
+check(count($seen) >= 25, count($seen) . " distinct surface biomes");
+check($minH < 45 && $maxH > 120, "surface height range $minH..$maxH");
+
+echo "-- Biome ID map\n";
+check(WorldGenerator::javaToBedrockBiome(10) === 46 && WorldGenerator::javaToBedrockBiome(174) === 188
+	&& WorldGenerator::javaToBedrockBiome(177) === 186 && WorldGenerator::javaToBedrockBiome(-5) === 1
+	&& WorldGenerator::javaToBedrockBiome(9999) === 1, "spot checks and unknown-ID fallback");
+$pm = getenv("PM_SRC");
+if($pm !== false){
+	require "$pm/generated/data/bedrock/BiomeIds.php";
+	$valid = array_flip((new ReflectionClass(\pocketmine\data\bedrock\BiomeIds::class))->getConstants());
+	$bad = [];
+	for($i = 0; $i < 256; ++$i){
+		if(!isset($valid[WorldGenerator::javaToBedrockBiome($i)])){
+			$bad[] = $i;
+		}
+	}
+	check($bad === [], "every mapped ID exists in PocketMine BiomeIds");
+}
+
+echo "-- Memory\n";
+$iterations = (int) (getenv("CB_CHUNKS") ?: 100);
+$run = function(int $from, int $to) use ($map) : void{
+	for($i = $from; $i < $to; ++$i){
+		$g = new WorldGenerator($i, $map);
+		$g->generateChunk($i, -$i);
+		try{
+			new WorldGenerator($i, ["air" => 0]);
+		}catch(ValueError){
+		}
+	}
+	gc_collect_cycles();
+};
+$run(0, 5);
+$before = memory_get_usage();
+$run(5, 5 + $iterations);
+$delta = memory_get_usage() - $before;
+check($delta < 4096, "memory delta after $iterations create/generate/destroy cycles: $delta bytes");
+
+echo $failures === 0 ? "\nALL TESTS PASSED\n" : "\n$failures FAILURE(S)\n";
+exit($failures === 0 ? 0 : 1);

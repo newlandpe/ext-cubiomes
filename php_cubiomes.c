@@ -1,0 +1,342 @@
+/*
+ * cubiomes: native 1.18+ world generator for PocketMine-MP 5.
+ *
+ * Thread safety: there are no mutable globals. All generator state lives inside
+ * the zend_object of Cubiomes\WorldGenerator, so each AsyncWorker that creates
+ * its own instance is fully independent.
+ */
+#ifdef HAVE_CONFIG_H
+# include "config.h"
+#endif
+
+#include <string.h>
+
+#include "php.h"
+#include "ext/standard/info.h"
+#include "zend_exceptions.h"
+
+#include "php_cubiomes.h"
+#include "terrain_gen.h"
+#include "chunk_packer.h"
+#include "biome_map.h"
+
+/* generous bound: PocketMine worlds end far before this, and it keeps every
+ * block coordinate inside int range */
+#define CB_MAX_CHUNK (1 << 24)
+#define CB_MAX_BLOCK (CB_MAX_CHUNK * 16)
+
+static const char *const CB_BLOCK_KEYS[CB_BLOCK_COUNT] = {
+    "air", "stone", "deepslate", "bedrock", "water", "grass", "dirt", "sand",
+    "gravel", "snow", "snow_block", "ice", "packed_ice", "lava", "sandstone",
+    "red_sand", "terracotta", "orange_terracotta", "mycelium", "podzol", "mud",
+    "calcite",
+};
+
+/* fallback for each optional key; always refers to an earlier entry */
+static const uint8_t CB_FALLBACK[CB_BLOCK_COUNT] = {
+    [CB_SNOW_BLOCK] = CB_SNOW,        [CB_ICE] = CB_WATER,
+    [CB_PACKED_ICE] = CB_ICE,         [CB_LAVA] = CB_AIR,
+    [CB_SANDSTONE] = CB_STONE,        [CB_RED_SAND] = CB_SAND,
+    [CB_TERRACOTTA] = CB_STONE,       [CB_ORANGE_TERRACOTTA] = CB_TERRACOTTA,
+    [CB_MYCELIUM] = CB_GRASS,         [CB_PODZOL] = CB_GRASS,
+    [CB_MUD] = CB_DIRT,               [CB_CALCITE] = CB_STONE,
+};
+
+typedef struct {
+    TerrainGen *terrain;              /* NULL until __construct succeeds */
+    TerrainChunk *chunk;              /* scratch buffers, reused per call */
+    uint32_t state_ids[CB_BLOCK_COUNT];
+    zend_object std;                  /* must be last */
+} cb_object;
+
+static zend_class_entry *cb_ce;
+static zend_object_handlers cb_handlers; /* written once in MINIT only */
+
+static inline cb_object *cb_from_obj(zend_object *obj)
+{
+    return (cb_object *) ((char *) obj - XtOffsetOf(cb_object, std));
+}
+
+static zend_object *cb_create_object(zend_class_entry *ce)
+{
+    cb_object *self = zend_object_alloc(sizeof(cb_object), ce);
+    memset(self, 0, XtOffsetOf(cb_object, std));
+    zend_object_std_init(&self->std, ce);
+    object_properties_init(&self->std, ce);
+    self->std.handlers = &cb_handlers;
+    return &self->std;
+}
+
+static void cb_free_object(zend_object *obj)
+{
+    cb_object *self = cb_from_obj(obj);
+    if (self->terrain) {
+        efree(self->terrain);
+    }
+    if (self->chunk) {
+        efree(self->chunk);
+    }
+    zend_object_std_dtor(obj);
+}
+
+static cb_object *cb_get_initialized(zval *zv)
+{
+    cb_object *self = cb_from_obj(Z_OBJ_P(zv));
+    if (self->terrain == NULL) {
+        zend_throw_error(NULL, "Cubiomes\\WorldGenerator has not been constructed");
+        return NULL;
+    }
+    return self;
+}
+
+static zend_result cb_read_block_map(HashTable *map, uint32_t *ids)
+{
+    zend_string *key;
+    zval *value;
+    bool given[CB_BLOCK_COUNT] = {0};
+
+    ZEND_HASH_FOREACH_STR_KEY_VAL(map, key, value) {
+        int kind = -1;
+        for (int i = 0; key && i < CB_BLOCK_COUNT; i++) {
+            if (zend_string_equals_cstr(key, CB_BLOCK_KEYS[i], strlen(CB_BLOCK_KEYS[i]))) {
+                kind = i;
+                break;
+            }
+        }
+        if (kind < 0) {
+            zend_argument_value_error(2, "contains unknown key \"%s\"",
+                                      key ? ZSTR_VAL(key) : "(integer)");
+            return FAILURE;
+        }
+        ZVAL_DEREF(value);
+        if (Z_TYPE_P(value) != IS_LONG || Z_LVAL_P(value) < 0
+            || (zend_ulong) Z_LVAL_P(value) > UINT32_MAX) {
+            zend_argument_value_error(2, "key \"%s\" must be a block state ID (int 0..4294967295)",
+                                      CB_BLOCK_KEYS[kind]);
+            return FAILURE;
+        }
+        ids[kind] = (uint32_t) Z_LVAL_P(value);
+        given[kind] = true;
+    } ZEND_HASH_FOREACH_END();
+
+    for (int i = 0; i < CB_BLOCK_COUNT; i++) {
+        if (given[i]) {
+            continue;
+        }
+        if (i < CB_REQUIRED_BLOCKS) {
+            zend_argument_value_error(2, "is missing required key \"%s\"", CB_BLOCK_KEYS[i]);
+            return FAILURE;
+        }
+        ids[i] = ids[CB_FALLBACK[i]];
+    }
+    return SUCCESS;
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, __construct)
+{
+    zend_long seed, mc = MC_1_21;
+    HashTable *map;
+
+    ZEND_PARSE_PARAMETERS_START(2, 3)
+        Z_PARAM_LONG(seed)
+        Z_PARAM_ARRAY_HT(map)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_LONG(mc)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_from_obj(Z_OBJ_P(ZEND_THIS));
+    if (self->terrain) {
+        zend_throw_error(NULL, "Cubiomes\\WorldGenerator is already constructed");
+        RETURN_THROWS();
+    }
+    if (mc < MC_1_18 || mc > MC_NEWEST) {
+        zend_argument_value_error(3, "must be between MC_1_18 (%d) and MC_1_21 (%d)",
+                                  (int) MC_1_18, (int) MC_NEWEST);
+        RETURN_THROWS();
+    }
+    if (cb_read_block_map(map, self->state_ids) == FAILURE) {
+        RETURN_THROWS();
+    }
+
+    self->chunk = emalloc(sizeof(TerrainChunk));
+    self->terrain = emalloc(sizeof(TerrainGen));
+    memset(self->terrain, 0, sizeof(TerrainGen));
+    terrain_init(self->terrain, (uint64_t) seed, (int) mc);
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, generateChunk)
+{
+    zend_long x, z;
+
+    ZEND_PARSE_PARAMETERS_START(2, 2)
+        Z_PARAM_LONG(x)
+        Z_PARAM_LONG(z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (x < -CB_MAX_CHUNK || x >= CB_MAX_CHUNK) {
+        zend_argument_value_error(1, "is out of range");
+        RETURN_THROWS();
+    }
+    if (z < -CB_MAX_CHUNK || z >= CB_MAX_CHUNK) {
+        zend_argument_value_error(2, "is out of range");
+        RETURN_THROWS();
+    }
+
+    terrain_generate(self->terrain, self->chunk, (int) x, (int) z);
+    if (cb_pack_chunk(self->chunk, self->state_ids, return_value) == FAILURE) {
+        RETURN_THROWS();
+    }
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, getJavaBiomeAt)
+{
+    zend_long x, y, z;
+
+    ZEND_PARSE_PARAMETERS_START(3, 3)
+        Z_PARAM_LONG(x)
+        Z_PARAM_LONG(y)
+        Z_PARAM_LONG(z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (x < -CB_MAX_BLOCK || x >= CB_MAX_BLOCK || z < -CB_MAX_BLOCK || z >= CB_MAX_BLOCK
+        || y < CB_MIN_Y || y >= CB_MIN_Y + CB_HEIGHT) {
+        zend_value_error("Coordinates are out of range");
+        RETURN_THROWS();
+    }
+    RETURN_LONG(terrain_java_biome(self->terrain, (int) x, (int) y, (int) z));
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, getSurfaceHeight)
+{
+    zend_long x, z;
+
+    ZEND_PARSE_PARAMETERS_START(2, 2)
+        Z_PARAM_LONG(x)
+        Z_PARAM_LONG(z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (x < -CB_MAX_BLOCK || x >= CB_MAX_BLOCK || z < -CB_MAX_BLOCK || z >= CB_MAX_BLOCK) {
+        zend_value_error("Coordinates are out of range");
+        RETURN_THROWS();
+    }
+    RETURN_LONG(terrain_surface_height(self->terrain, (int) x, (int) z));
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, javaToBedrockBiome)
+{
+    zend_long id;
+
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_LONG(id)
+    ZEND_PARSE_PARAMETERS_END();
+
+    RETURN_LONG(cb_bedrock_biome(id < 0 || id > 255 ? -1 : (int) id));
+}
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_construct, 0, 0, 2)
+    ZEND_ARG_TYPE_INFO(0, seed, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, blockStateMap, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, mcVersion, IS_LONG, 0, "Cubiomes\\MC_1_21")
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_generateChunk, 0, 2, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, chunkX, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, chunkZ, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getJavaBiomeAt, 0, 3, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, x, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, y, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, z, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getSurfaceHeight, 0, 2, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, x, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, z, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_javaToBedrockBiome, 0, 1, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, javaBiomeId, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+static const zend_function_entry cb_methods[] = {
+    PHP_ME(Cubiomes_WorldGenerator, __construct, arginfo_construct, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, generateChunk, arginfo_generateChunk, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, getJavaBiomeAt, arginfo_getJavaBiomeAt, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, getSurfaceHeight, arginfo_getSurfaceHeight, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, javaToBedrockBiome, arginfo_javaToBedrockBiome, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_FE_END
+};
+
+static PHP_MINIT_FUNCTION(cubiomes)
+{
+    static const struct { const char *name; int value; } versions[] = {
+        {"MC_1_18", MC_1_18}, {"MC_1_19_2", MC_1_19_2}, {"MC_1_19", MC_1_19},
+        {"MC_1_20", MC_1_20}, {"MC_1_21_1", MC_1_21_1}, {"MC_1_21_3", MC_1_21_3},
+        {"MC_1_21", MC_1_21},
+    };
+    zend_class_entry ce;
+
+    INIT_NS_CLASS_ENTRY(ce, "Cubiomes", "WorldGenerator", cb_methods);
+    cb_ce = zend_register_internal_class_ex(&ce, NULL);
+    cb_ce->ce_flags |= ZEND_ACC_FINAL | ZEND_ACC_NOT_SERIALIZABLE | ZEND_ACC_NO_DYNAMIC_PROPERTIES;
+    cb_ce->create_object = cb_create_object;
+
+    memcpy(&cb_handlers, &std_object_handlers, sizeof(zend_object_handlers));
+    cb_handlers.offset = XtOffsetOf(cb_object, std);
+    cb_handlers.free_obj = cb_free_object;
+    cb_handlers.clone_obj = NULL;
+
+    for (size_t i = 0; i < sizeof(versions) / sizeof(*versions); i++) {
+        char full[64];
+        int len = snprintf(full, sizeof(full), "Cubiomes\\%s", versions[i].name);
+        zend_register_long_constant(full, len, versions[i].value,
+                                    CONST_PERSISTENT, module_number);
+        zend_declare_class_constant_long(cb_ce, versions[i].name,
+                                         strlen(versions[i].name), versions[i].value);
+    }
+    return SUCCESS;
+}
+
+static PHP_MINFO_FUNCTION(cubiomes)
+{
+    php_info_print_table_start();
+    php_info_print_table_row(2, "cubiomes support", "enabled");
+    php_info_print_table_row(2, "version", PHP_CUBIOMES_VERSION);
+    php_info_print_table_end();
+}
+
+static const zend_module_dep cb_deps[] = {
+    ZEND_MOD_REQUIRED("chunkutils2")
+    ZEND_MOD_END
+};
+
+zend_module_entry cubiomes_module_entry = {
+    STANDARD_MODULE_HEADER_EX, NULL,
+    cb_deps,
+    "cubiomes",
+    NULL,                       /* functions */
+    PHP_MINIT(cubiomes),
+    NULL,                       /* MSHUTDOWN */
+    NULL,                       /* RINIT */
+    NULL,                       /* RSHUTDOWN */
+    PHP_MINFO(cubiomes),
+    PHP_CUBIOMES_VERSION,
+    STANDARD_MODULE_PROPERTIES
+};
+
+#ifdef COMPILE_DL_CUBIOMES
+ZEND_GET_MODULE(cubiomes)
+#endif

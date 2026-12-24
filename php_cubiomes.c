@@ -19,6 +19,7 @@
 #include "terrain_gen.h"
 #include "chunk_packer.h"
 #include "biome_map.h"
+#include "structures.h"
 
 /* generous bound: PocketMine worlds end far before this, and it keeps every
  * block coordinate inside int range */
@@ -247,6 +248,42 @@ PHP_METHOD(Cubiomes_WorldGenerator, getSurfaceHeight)
     RETURN_LONG(terrain_surface_height(self->terrain, (int) x, (int) z));
 }
 
+PHP_METHOD(Cubiomes_WorldGenerator, getStructuresForChunk)
+{
+    zend_long x, z;
+
+    ZEND_PARSE_PARAMETERS_START(2, 2)
+        Z_PARAM_LONG(x)
+        Z_PARAM_LONG(z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (x < -CB_MAX_CHUNK || x >= CB_MAX_CHUNK) {
+        zend_argument_value_error(1, "is out of range");
+        RETURN_THROWS();
+    }
+    if (z < -CB_MAX_CHUNK || z >= CB_MAX_CHUNK) {
+        zend_argument_value_error(2, "is out of range");
+        RETURN_THROWS();
+    }
+
+    CbStructure found[CB_MAX_STRUCTURES];
+    const int count = cb_find_structures(self->terrain, (int) x, (int) z, found);
+
+    array_init_size(return_value, count);
+    for (int i = 0; i < count; i++) {
+        zval entry;
+        array_init_size(&entry, 3);
+        add_assoc_string(&entry, "type", found[i].type);
+        add_assoc_long(&entry, "x", found[i].x);
+        add_assoc_long(&entry, "z", found[i].z);
+        add_next_index_zval(return_value, &entry);
+    }
+}
+
 PHP_METHOD(Cubiomes_WorldGenerator, javaToBedrockBiome)
 {
     zend_long id;
@@ -280,6 +317,11 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getSurfaceHeight, 0, 2, IS_LONG,
     ZEND_ARG_TYPE_INFO(0, z, IS_LONG, 0)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getStructuresForChunk, 0, 2, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, chunkX, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, chunkZ, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_javaToBedrockBiome, 0, 1, IS_LONG, 0)
     ZEND_ARG_TYPE_INFO(0, javaBiomeId, IS_LONG, 0)
 ZEND_END_ARG_INFO()
@@ -289,6 +331,7 @@ static const zend_function_entry cb_methods[] = {
     PHP_ME(Cubiomes_WorldGenerator, generateChunk, arginfo_generateChunk, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, getJavaBiomeAt, arginfo_getJavaBiomeAt, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, getSurfaceHeight, arginfo_getSurfaceHeight, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, getStructuresForChunk, arginfo_getStructuresForChunk, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, javaToBedrockBiome, arginfo_javaToBedrockBiome, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_FE_END
 };

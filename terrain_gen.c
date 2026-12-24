@@ -302,16 +302,21 @@ static void carve_column(const CaveLattice *lat, uint8_t *col, int x, int z,
         double fy = ((y - CB_MIN_Y) & 3) / 4.0;
 
         /* large caverns get rarer close to the surface */
-        double threshold = 0.42 + (height - y < 24 ? (24 - (height - y)) * 0.015 : 0.0);
+        double threshold = 0.38 + (height - y < 24 ? (24 - (height - y)) * 0.015 : 0.0);
         int carve = trilerp(lat->cheese, ix, iz, j, fx, fz, fy) > threshold;
         if (!carve) {
             double a = trilerp(lat->a, ix, iz, j, fx, fz, fy);
             double b = trilerp(lat->b, ix, iz, j, fx, fz, fy);
-            carve = a * a + b * b < 0.0055;
+            carve = a * a + b * b < 0.0080;
         }
         if (carve) {
             col[y - CB_MIN_Y] = y <= LAVA_LEVEL ? CB_LAVA : CB_AIR;
         }
+    }
+
+    /* a snow layer must not float over a cave mouth */
+    if (col[height - CB_MIN_Y] == CB_AIR && col[height + 1 - CB_MIN_Y] == CB_SNOW) {
+        col[height + 1 - CB_MIN_Y] = CB_AIR;
     }
 }
 

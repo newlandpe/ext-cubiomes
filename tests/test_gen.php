@@ -80,10 +80,19 @@ check(true, "required-only map and extreme seed accepted");
 
 echo "-- Chunk structure and contents\n";
 $counts = [];
-$shape = $bedrockFloor = $deepslateRule = $waterRule = $surface = true;
+$shape = $bedrockFloor = $deepslateRule = $waterRule = $surface = $snowRule = true;
 $biomeMismatch = $biomeTotal = $underground = $carved = 0;
 $time = 0.0;
 $coords = [[0, 0], [-1, -1], [1, 0], [37, -81], [-200, 150], [1000, 1000], [-5000, 12], [63, 64]];
+// add chunks from snowy biomes so snow layers over cave mouths are exercised
+$snowy = [12, 30, 178, 179];
+for($cx = -300; $cx < 300 && count($coords) < 72; $cx += 3){
+	for($cz = -300; $cz < 300 && count($coords) < 72; $cz += 37){
+		if(in_array($gen->getJavaBiomeAt($cx * 16 + 8, 100, $cz * 16 + 8), $snowy, true)){
+			$coords[] = [$cx, $cz];
+		}
+	}
+}
 foreach($coords as [$cx, $cz]){
 	$t = hrtime(true);
 	[$blocks, $biomes] = $gen->generateChunk($cx, $cz);
@@ -103,6 +112,7 @@ foreach($coords as [$cx, $cz]){
 			$bedrockFloor = $bedrockFloor && $col[-64] === $map["bedrock"];
 			foreach($col as $y => $id){
 				$n = $nameOf[$id];
+				$snowRule = $snowRule && !($n === "snow" && $col[$y - 1] === $map["air"]);
 				$counts[$n] = ($counts[$n] ?? 0) + 1;
 				$deepslateRule = $deepslateRule && !($n === "deepslate" && $y >= 0) && !($n === "stone" && $y < 0);
 				$waterRule = $waterRule && !(($n === "water" || $n === "ice") && ($y > 62 || $y <= $h));
@@ -126,6 +136,7 @@ foreach($coords as [$cx, $cz]){
 	}
 }
 check($shape, "24 block + 24 biome PalettedBlockArrays keyed -4..19 with exact word array sizes");
+check($snowRule, "no snow layer floating over air");
 check($bedrockFloor, "bedrock floor at y=-64");
 check($deepslateRule, "deepslate below y=0, stone only at y>=0");
 check($waterRule, "water/ice only above the terrain and at y<=62");

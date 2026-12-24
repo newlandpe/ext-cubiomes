@@ -1,0 +1,6 @@
+name: CubiomesProbe
+version: 1.0.0
+api: 5.0.0
+main: CubiomesProbe\Main
+src-namespace-prefix: CubiomesProbe
+depend: CubiomesGenerator

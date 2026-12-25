@@ -53,7 +53,10 @@ The parser reads both formats (`.mcstructure` versions 1 and 2).
 | Coral reefs (warm ocean) | BDS shape; color, plants, and sea pickles are randomized |
 | Desert pyramid, jungle temple, witch hut, monument | **Not generated:** BDS has no templates for them |
 
-Limitations: chests are empty (no loot tables); villagers and mobs do not spawn; processors (moss, cracks, zombie villages) are not applied; waterlogging is ignored; unsupported PocketMine blocks (pistons, sculk sensors, etc.) are skipped. Cubiomes does not provide positions for fossils or reefs, so each chunk rolls for them based on the seed; their locations do not match Java. Mansions spawn where they do in a Java world with the same seed (if the terrain here is at least y=60), but their room layouts differ. No mobs spawn in mansions. BDS does not include jigsaw pool lists or weights, so pools are inferred from directories and selections are equally likely: villages look vanilla but do not match them exactly.
+> [!NOTE]
+> Structure generation is partial: chests have no loot, villagers and mobs do not spawn, and structure processors for moss, cracks, and zombie villages are not applied. Waterlogging is ignored, and blocks PocketMine does not support, including pistons and sculk sensors, are skipped.
+>
+> Fossil and coral reef locations are chosen from the world seed because Cubiomes does not provide their placement positions; they therefore differ from Java. Mansions use Java's locations for the same seed when terrain is at least Y=60, but their room layouts differ. BDS does not provide jigsaw pool lists or weights, so village pools are inferred from directories and pieces are chosen equally. Villages look vanilla but do not match Java exactly.
 
 Blocks with block entities (chests, beds, pots) receive their block entities on the main thread after chunk generation. The first planning pass for a large structure takes about 60–100 ms (once per structure).
 

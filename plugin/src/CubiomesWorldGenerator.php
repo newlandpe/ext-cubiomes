@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace CubiomesGen;
 
 use Cubiomes\WorldGenerator;
+use CubiomesGen\structure\PlacedPiece;
+use CubiomesGen\structure\StructureLibrary;
+use CubiomesGen\structure\StructurePlacer;
+use CubiomesGen\structure\StructurePlanner;
 use pocketmine\block\Block;
 use pocketmine\block\utils\DyeColor;
 use pocketmine\block\VanillaBlocks;
@@ -35,6 +39,8 @@ final class CubiomesWorldGenerator extends Generator{
 	];
 
 	private WorldGenerator $native;
+	private ?StructurePlanner $planner = null;
+	private ?StructureLibrary $library = null;
 
 	public function __construct(int $seed, string $preset){
 		parent::__construct($seed, $preset);
@@ -151,5 +157,35 @@ final class CubiomesWorldGenerator extends Generator{
 
 	public function populateChunk(ChunkManager $world, int $chunkX, int $chunkZ) : void{
 		//ores, trees and plants are generated natively by generateChunk()
+		$chunk = $world->getChunk($chunkX, $chunkZ);
+		$pieces = $this->structurePieces($chunkX, $chunkZ);
+		if($chunk !== null && $pieces !== []){
+			(new StructurePlacer($this->native))->place($chunk, $chunkX, $chunkZ, $pieces);
+		}
+	}
+
+	/**
+	 * Pieces of every structure near the chunk; empty without fetched templates.
+	 *
+	 * @return list<PlacedPiece>
+	 */
+	public function structurePieces(int $chunkX, int $chunkZ) : array{
+		$library = StructureLibrary::get();
+		if($library === null){
+			return [];
+		}
+		if($library !== $this->library){
+			$this->library = $library;
+			$this->planner = new StructurePlanner($library, $this->native, $this->seed);
+		}
+		$pieces = [];
+		foreach($this->native->getStructuresForChunk($chunkX, $chunkZ) as $structure){
+			foreach($this->planner->plan($structure) as $piece){
+				if($piece->intersectsChunk($chunkX, $chunkZ)){
+					$pieces[] = $piece;
+				}
+			}
+		}
+		return $pieces;
 	}
 }

@@ -5,9 +5,11 @@ Requires PHP 8.3–8.5 ZTS and `ext-chunkutils2`.
 
 ## Build
 
-    phpize
-    ./configure --enable-cubiomes --with-php-config=/path/to/php-config
-    make -j"$(nproc)"
+```bash
+phpize
+./configure --enable-cubiomes --with-php-config=/path/to/php-config
+make -j"$(nproc)"
+```
 
 `php-config` and the headers must match the PHP version used by your server (same API version and ZTS build).
 Release archives of `pmmp/PHP-Binaries` (php-build-524) do not include `include/`; get the headers from
@@ -19,7 +21,9 @@ In the server's `php.ini`: `extension=cubiomes`.
 
 ## Plugin
 
-    php -d phar.readonly=0 tools/build_phar.php plugin CubiomesGenerator.phar
+```bash
+php -d phar.readonly=0 tools/build_phar.php plugin CubiomesGenerator.phar
+```
 
 In `server.properties`, set `level-type=cubiomes`. Generator options: empty, `1.18`, `1.19`, `1.20`, or `1.21`.
 
@@ -27,8 +31,10 @@ In `server.properties`, set `level-type=cubiomes`. Generator options: empty, `1.
 
 The templates belong to Mojang, so they are not included in the repository or `.phar`. Each server owner must download them.
 
-    php bin/fetch-structures.php --accept-eula --out=<data>/plugin_data/CubiomesGenerator/structures
-    php bin/fetch-structures.php --source=/path/to/bedrock-server.zip --out=...
+```bash
+php bin/fetch-structures.php --accept-eula --out=<data>/plugin_data/CubiomesGenerator/structures
+php bin/fetch-structures.php --source=/path/to/bedrock-server.zip --out=...
+```
 
 `--accept-eula` means you agree to the Minecraft EULA. `--version=X.Y.Z.W` selects a specific server version;
 `--force` replaces previously extracted files. Without `--out`, files are written to `./structures` (listed in `.gitignore`). Restart the server afterward. The plugin works without structures if no templates are installed.
@@ -54,14 +60,16 @@ Blocks with block entities (chests, beds, pots) receive their block entities on 
 
 ## API
 
-    new Cubiomes\WorldGenerator(int $seed, array $blockStateMap, int $mcVersion = Cubiomes\MC_1_21)
-    generateChunk(int $chunkX, int $chunkZ): array   // [blocks, biomes], subY keys -4..19
-    getStructuresForChunk(int $chunkX, int $chunkZ): array
-        // list<array{type: string, x: int, z: int}>: structures whose blocks may reach this chunk;
-        // x, z are block coordinates of the starting chunk
-    getJavaBiomeAt(int $x, int $y, int $z): int      // directly from cubiomes
-    getSurfaceHeight(int $x, int $z): int            // before caves are carved
-    static javaToBedrockBiome(int $id): int          // unknown IDs -> plains
+```php
+new Cubiomes\WorldGenerator(int $seed, array $blockStateMap, int $mcVersion = Cubiomes\MC_1_21)
+generateChunk(int $chunkX, int $chunkZ): array   // [blocks, biomes], subY keys -4..19
+getStructuresForChunk(int $chunkX, int $chunkZ): array
+    // list<array{type: string, x: int, z: int}>: structures whose blocks may reach this chunk;
+    // x, z are block coordinates of the starting chunk
+getJavaBiomeAt(int $x, int $y, int $z): int      // directly from cubiomes
+getSurfaceHeight(int $x, int $z): int            // before caves are carved
+static javaToBedrockBiome(int $id): int          // unknown IDs -> plains
+```
 
 Required block map keys: `air stone deepslate bedrock water grass dirt sand gravel snow`
 (`snow` is the snow layer). Optional keys (fallbacks are used if absent): `snow_block ice packed_ice lava
@@ -75,12 +83,14 @@ Missing tree or plant keys disable the corresponding feature.
 
 ## Tests
 
-    php -d extension=./modules/cubiomes.so tests/test_gen.php       # PM_SRC=... checks BiomeIds
-    php -d extension=./modules/cubiomes.so tests/test_threads.php   # requires pmmpthread
-    php -d extension=./modules/cubiomes.so tests/test_features.php  # ores, trees, plants
-    php -d extension=./modules/cubiomes.so tests/test_structures.php
-    PM_SRC=... php -d extension=./modules/cubiomes.so tests/test_plugin.php   # parser and placement
-    tests/server/run.sh <php> <PocketMine-MP.phar>                  # real server
+```bash
+php -d extension=./modules/cubiomes.so tests/test_gen.php       # PM_SRC=... checks BiomeIds
+php -d extension=./modules/cubiomes.so tests/test_threads.php   # requires pmmpthread
+php -d extension=./modules/cubiomes.so tests/test_features.php  # ores, trees, plants
+php -d extension=./modules/cubiomes.so tests/test_structures.php
+PM_SRC=... php -d extension=./modules/cubiomes.so tests/test_plugin.php   # parser and placement
+tests/server/run.sh <php> <PocketMine-MP.phar>                  # real server
+```
 
 ## Exact and approximate behavior
 

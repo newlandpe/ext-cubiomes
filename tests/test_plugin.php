@@ -201,4 +201,39 @@ $again = new CubiomesGen\structure\StructurePlanner($library, $native, 12345);
 $key = fn(array $pieces) => array_map(fn($p) => [$p->x, $p->y, $p->z, $p->template->sizeX, $p->template->sizeY, $p->flags], $pieces);
 check($key($planner->plan($village)) === $key($again->plan($village)), "plans are deterministic");
 
+echo "-- Population\n";
+/** @return array<string, string> chunk => hash of all block states after populating in the given order */
+function populate(array $coords) : array{
+	$generator = new CubiomesWorldGenerator(12345, "");
+	$world = new pocketmine\world\SimpleChunkManager(-64, 320);
+	foreach($coords as [$x, $z]){
+		$generator->generateChunk($world, $x, $z);
+	}
+	$out = [];
+	foreach($coords as [$x, $z]){
+		$generator->populateChunk($world, $x, $z);
+	}
+	foreach($coords as [$x, $z]){
+		$data = "";
+		foreach($world->getChunk($x, $z)->getSubChunks() as $sub){
+			foreach($sub->getBlockLayers() as $layer){
+				$data .= implode(",", $layer->getPalette()) . ":" . $layer->getWordArray() . ";";
+			}
+		}
+		$out["$x:$z"] = hash("xxh64", $data);
+	}
+	ksort($out);
+	return $out;
+}
+$coords = [];
+for($x = -3; $x <= 3; ++$x){
+	for($z = -3; $z <= 3; ++$z){
+		$coords[] = [($village["x"] >> 4) + $x, ($village["z"] >> 4) + $z];
+	}
+}
+$forward = populate($coords);
+check($forward === populate(array_reverse($coords)), "a village is identical whatever order its chunks are populated in");
+$generator = new CubiomesWorldGenerator(12345, "");
+check($generator->structurePieces($village["x"] >> 4, $village["z"] >> 4) !== [], "the village has pieces in its start chunk");
+
 finish();

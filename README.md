@@ -31,12 +31,12 @@ In `server.properties`, set `level-type=cubiomes`. Generator options: empty, `1.
 The templates belong to Mojang, so they are not included in the repository or `.phar`. Each server owner must download them.
 
 ```bash
-php bin/fetch-structures.php --accept-eula --out=<data>/plugin_data/CubiomesGenerator/structures
+php bin/fetch-structures.php --accept-eula --out=<data>/plugin_data/CubiomesGenerator
 php bin/fetch-structures.php --source=/path/to/bedrock-server.zip --out=...
 ```
 
 `--accept-eula` means you agree to the Minecraft EULA. `--version=X.Y.Z.W` selects a specific server version;
-`--force` replaces previously extracted files. Without `--out`, files are written to `./structures` (listed in `.gitignore`). Restart the server afterward. The plugin works without structures if no templates are installed.
+`--force` replaces previously extracted files. Without `--out`, files are written to `structures/` and `loot_tables/` in the repository (listed in `.gitignore`). Restart the server afterward. The plugin works without structures if no templates are installed.
 
 In BDS, overworld structures are stored as Java-format `.nbt`; `.mcstructure` contains only a few mobs.
 The parser reads both formats (`.mcstructure` versions 1 and 2).

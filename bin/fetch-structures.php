@@ -22,9 +22,10 @@ function usage() : void{
 	  --version=X.Y.Z.W  download this Linux server version instead of the latest
 	  --accept-eula      required to download: you agree to the Minecraft EULA
 	                     (https://www.minecraft.net/eula) and Privacy Policy
-	  --out=DIR          destination (default: <repository>/structures). For a
-	                     server use <data>/plugin_data/CubiomesGenerator/structures
-	  --force            replace a destination that already has templates
+	  --out=DIR          folder which gets structures/ and loot_tables/ (default:
+	                     <repository>). For a server use
+	                     <data>/plugin_data/CubiomesGenerator
+	  --force            replace previously fetched structures/ and loot_tables/
 
 	TEXT);
 }
@@ -188,20 +189,25 @@ foreach(["source", "version", "out"] as $name){
 		fail("--$name given more than once");
 	}
 }
-$out = rtrim($options["out"] ?? dirname(__DIR__) . "/structures", "/");
-//only a folder this script created may be replaced
-$marker = "$out/.fetched-structures";
-if(file_exists($out) && !(is_dir($out) && count(scandir($out)) === 2)){
-	if(!isset($options["force"])){
-		fail("$out is not empty; pass --force to replace fetched templates");
-	}
-	if(!is_file($marker)){
-		fail("$out was not created by this script, refusing to replace it");
+$out = rtrim($options["out"] ?? dirname(__DIR__), "/");
+if(basename($out) === "structures"){
+	fail("--out is now the folder which contains structures/, use --out=" . dirname($out));
+}
+//only folders this script created may be replaced
+foreach(["structures", "loot_tables"] as $name){
+	$dir = "$out/$name";
+	if(file_exists($dir) && !(is_dir($dir) && count(scandir($dir)) === 2)){
+		if(!isset($options["force"])){
+			fail("$dir is not empty; pass --force to replace fetched files");
+		}
+		if(!is_file("$dir/.fetched-structures")){
+			fail("$dir was not created by this script, refusing to replace it");
+		}
 	}
 }
 
 $temporary = null;
-$staging = "$out.partial-" . getmypid();
+$staging = "$out/.partial-" . getmypid();
 register_shutdown_function(static function() use (&$temporary, $staging) : void{
 	if($temporary !== null && is_file($temporary)){
 		unlink($temporary);
@@ -245,7 +251,8 @@ if($templates === []){
 }
 
 foreach($templates as $relative => $read){
-	$target = "$staging/$relative";
+	//loot table paths already start with "loot_tables/", everything else is a structure
+	$target = str_starts_with($relative, "loot_tables/") ? "$staging/$relative" : "$staging/structures/$relative";
 	if(!is_dir(dirname($target)) && !mkdir(dirname($target), 0777, true)){
 		fail("cannot create " . dirname($target));
 	}
@@ -253,9 +260,14 @@ foreach($templates as $relative => $read){
 		fail("cannot write $target");
 	}
 }
-touch("$staging/.fetched-structures");
-removeTree($out);
-if(!rename($staging, $out)){
-	fail("cannot move the templates to $out");
+foreach(["structures", "loot_tables"] as $name){
+	if(!is_dir("$staging/$name")){
+		continue;
+	}
+	touch("$staging/$name/.fetched-structures");
+	removeTree("$out/$name");
+	if(!rename("$staging/$name", "$out/$name")){
+		fail("cannot move the files to $out/$name");
+	}
 }
 echo count($templates) . " files (structure templates and village loot) extracted to $out\n";

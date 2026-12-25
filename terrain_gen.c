@@ -231,7 +231,9 @@ int terrain_surface_height(const TerrainGen *tg, int x, int z)
 
 int terrain_java_biome(const TerrainGen *tg, int x, int y, int z)
 {
-    return sampleBiomeNoise(&tg->tn.g.bn, NULL, x >> 2, y >> 2, z >> 2, NULL, 0);
+    int x4, y4, z4;
+    voronoiAccess3D(tg->tn.g.sha, x, y, z, &x4, &y4, &z4);
+    return sampleBiomeNoise(&tg->tn.g.bn, NULL, x4, y4, z4, NULL, 0);
 }
 
 /* ---- surface rules ------------------------------------------------------ */
@@ -411,8 +413,12 @@ void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int 
     memset(area.has_col, 0, sizeof(area.has_col));
     memset(area.has_h, 0, sizeof(area.has_h));
 
-    /* 2D surface biomes on the quart lattice (with feature margin) and
-     * 3D biomes for the chunk */
+    out->biome_sha = tg->tn.g.sha;
+    out->bx = bx;
+    out->bz = bz;
+
+    /* 2D surface biomes on the quart lattice (with feature & Voronoi margin)
+     * and 3D biomes on the padded quart grid for 1:1 Voronoi zoom */
     for (int i = 0; i < CB_LATTICE; i++) {
         for (int k = 0; k < CB_LATTICE; k++) {
             const int qi = i - CB_LATTICE_PAD, qk = k - CB_LATTICE_PAD;
@@ -424,14 +430,14 @@ void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int 
             np[NP_DEPTH] = 0;
             area.biome[i][k] = climateToBiome(tg->tn.g.mc, (const uint64_t *) np, NULL);
 
-            if (qi < 0 || qi >= 4 || qk < 0 || qk >= 4) {
+            if (qi < -1 || qi > 4 || qk < -1 || qk > 4) {
                 continue;
             }
-            for (int j = 0; j < CB_BIOME_QY; j++) {
-                const int qy = CB_MIN_Y / 4 + j;
+            for (int j = 0; j < CB_BIOME_NY; j++) {
+                const int qy = CB_MIN_Y / 4 - 1 + j;
                 /* one quart is 4 blocks: depth changes by 10000 * 4 / 128 */
                 np[NP_DEPTH] = depth0 - (int64_t) (qy * 312.5);
-                out->biomes[qi][qk][j] = (int16_t) climateToBiome(
+                out->biomes[qi + 1][qk + 1][j] = (int16_t) climateToBiome(
                     tg->tn.g.mc, (const uint64_t *) np, &dat);
             }
         }
@@ -463,7 +469,7 @@ void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int 
             area.has_h[x + CB_FEATURE_MARGIN][z + CB_FEATURE_MARGIN] = 1;
 
             uint8_t *col = out->blocks + CB_COLUMN_INDEX(x, z);
-            fill_column(tg, col, col_solid, bx + x, bz + z, h, cb_area_biome(&area, x, z));
+            fill_column(tg, col, col_solid, bx + x, bz + z, h, cb_area_biome(tg, &area, x, h, z));
         }
     }
 

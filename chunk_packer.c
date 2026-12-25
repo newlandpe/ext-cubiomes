@@ -20,7 +20,7 @@
 #define ENTRIES 4096
 
 typedef struct {
-    uint32_t values[CB_BIOME_QY];   /* big enough for blocks and biomes */
+    uint32_t values[256];           /* big enough for blocks and biomes */
     uint32_t count;
 } Palette;
 
@@ -144,17 +144,69 @@ zend_result cb_pack_chunk(const TerrainChunk *chunk, const uint32_t *state_ids,
             goto failure;
         }
 
-        /* biomes: expand the 4x4x4 cells */
-        palette.count = 0;
-        for (int qx = 0; qx < 4; qx++) {
-            for (int qz = 0; qz < 4; qz++) {
-                for (int qy = 0; qy < 4; qy++) {
-                    const uint16_t idx = palette_add(&palette,
-                        cb_bedrock_biome(chunk->biomes[qx][qz][s * 4 + qy]));
-                    for (int x = qx * 4; x < qx * 4 + 4; x++) {
-                        for (int z = qz * 4; z < qz * 4 + 4; z++) {
-                            for (int y = qy * 4; y < qy * 4 + 4; y++) {
-                                indices[(x << 8) | (z << 4) | y] = idx;
+        /* biomes: exact 3D Voronoi 1:4 -> 1:1 zoom matching vanilla */
+        const int qy_base = s * 4;
+        const int16_t first = chunk->biomes[0][0][qy_base];
+        int uniform = 1;
+        for (int ix = 0; ix < CB_BIOME_XZ && uniform; ix++) {
+            for (int iz = 0; iz < CB_BIOME_XZ && uniform; iz++) {
+                for (int iy = 0; iy < 6; iy++) {
+                    if (chunk->biomes[ix][iz][qy_base + iy] != first) {
+                        uniform = 0;
+                        break;
+                    }
+                }
+            }
+        }
+        if (uniform) {
+            palette.count = 1;
+            palette.values[0] = cb_bedrock_biome(first);
+        } else {
+            const int qx0 = chunk->bx >> 2, qz0 = chunk->bz >> 2;
+            const int y0 = CB_MIN_Y + s * 16;
+            palette.count = 0;
+            for (int ox = 0; ox < 5; ox++) {
+                const int x_lo = ox == 0 ? 0 : ox * 4 - 2;
+                const int x_hi = ox == 4 ? 15 : ox * 4 + 1;
+                for (int oz = 0; oz < 5; oz++) {
+                    const int z_lo = oz == 0 ? 0 : oz * 4 - 2;
+                    const int z_hi = oz == 4 ? 15 : oz * 4 + 1;
+                    for (int oy = 0; oy < 5; oy++) {
+                        const int y_lo = oy == 0 ? 0 : oy * 4 - 2;
+                        const int y_hi = oy == 4 ? 15 : oy * 4 + 1;
+                        const int16_t b000 = chunk->biomes[ox][oz][qy_base + oy];
+                        int same = 1;
+                        for (int dx = 0; dx < 2 && same; dx++) {
+                            for (int dz = 0; dz < 2 && same; dz++) {
+                                for (int dy = 0; dy < 2; dy++) {
+                                    if (chunk->biomes[ox + dx][oz + dz][qy_base + oy + dy] != b000) {
+                                        same = 0;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (same) {
+                            const uint16_t idx = palette_add(&palette, cb_bedrock_biome(b000));
+                            for (int x = x_lo; x <= x_hi; x++) {
+                                for (int z = z_lo; z <= z_hi; z++) {
+                                    for (int y = y_lo; y <= y_hi; y++) {
+                                        indices[(x << 8) | (z << 4) | y] = idx;
+                                    }
+                                }
+                            }
+                        } else {
+                            for (int x = x_lo; x <= x_hi; x++) {
+                                for (int z = z_lo; z <= z_hi; z++) {
+                                    for (int y = y_lo; y <= y_hi; y++) {
+                                        int x4, y4, z4;
+                                        voronoiAccess3D(chunk->biome_sha,
+                                            chunk->bx + x, y0 + y, chunk->bz + z,
+                                            &x4, &y4, &z4);
+                                        const int16_t b = chunk->biomes[x4 - qx0 + 1][z4 - qz0 + 1][y4 - (CB_MIN_Y / 4) + 1];
+                                        indices[(x << 8) | (z << 4) | y] = palette_add(&palette, cb_bedrock_biome(b));
+                                    }
+                                }
                             }
                         }
                     }

@@ -83,7 +83,7 @@ static int is_badlands(int biome)
         || biome == wooded_badlands_plateau || biome == badlands_plateau;
 }
 
-static void ore_block(TerrainChunk *out, const CbArea *area, const Vein *v,
+static void ore_block(const TerrainGen *tg, TerrainChunk *out, const CbArea *area, const Vein *v,
                       int x, int y, int z)
 {
     uint8_t *b = &out->blocks[CB_COLUMN_INDEX(x, z) + y - CB_MIN_Y];
@@ -91,7 +91,7 @@ static void ore_block(TerrainChunk *out, const CbArea *area, const Vein *v,
         return;
     }
     if (v->where != ANYWHERE) {
-        const int biome = cb_area_biome(area, x, z);
+        const int biome = cb_area_biome(tg, area, x, y, z);
         if (v->where == MOUNTAINS ? !is_mountain(biome) : !is_badlands(biome)) {
             return;
         }
@@ -100,7 +100,7 @@ static void ore_block(TerrainChunk *out, const CbArea *area, const Vein *v,
 }
 
 /* (ox, oy, oz): vein origin relative to the chunk being generated */
-static void place_vein(TerrainChunk *out, const CbArea *area, const Vein *v,
+static void place_vein(const TerrainGen *tg, TerrainChunk *out, const CbArea *area, const Vein *v,
                        Rng *rng, int ox, int oy, int oz)
 {
     const double angle = rng_double(rng) * 3.14159265358979323846;
@@ -129,7 +129,7 @@ static void place_vein(TerrainChunk *out, const CbArea *area, const Vein *v,
                 for (int z = (int) floor(pz - r); z <= z_hi; z++) {
                     const double dz = (z + 0.5 - pz) / r;
                     if (z >= 0 && z <= 15 && dx * dx + dy * dy + dz * dz < 1.0) {
-                        ore_block(out, area, v, x, y, z);
+                        ore_block(tg, out, area, v, x, y, z);
                     }
                 }
             }
@@ -169,7 +169,7 @@ void cb_place_ores(const TerrainGen *tg, TerrainChunk *out, const CbArea *area)
                     if (oy < CB_MIN_Y || oy >= CB_MIN_Y + CB_HEIGHT) {
                         continue;
                     }
-                    place_vein(out, area, v, &rng, ox, oy, oz);
+                    place_vein(tg, out, area, v, &rng, ox, oy, oz);
                 }
             }
         }
@@ -444,11 +444,19 @@ void cb_place_trees(const TerrainGen *tg, TerrainChunk *out, CbArea *area)
             if (x < lo || x > hi || z < lo || z > hi) {
                 continue;
             }
-            const int biome = cb_area_biome(area, x, z);
-            if (chance >= tree_chance(biome, roll, &tree)) {
+            const int px = ((x - 2) >> 2) + CB_LATTICE_PAD;
+            const int pz = ((z - 2) >> 2) + CB_LATTICE_PAD;
+            if (chance >= tree_chance(area->biome[px][pz], roll, &tree)
+                && chance >= tree_chance(area->biome[px][pz + 1], roll, &tree)
+                && chance >= tree_chance(area->biome[px + 1][pz], roll, &tree)
+                && chance >= tree_chance(area->biome[px + 1][pz + 1], roll, &tree)) {
                 continue;
             }
             const int h = cb_area_height(tg, area, x, z);
+            const int biome = cb_area_biome(tg, area, x, h, z);
+            if (chance >= tree_chance(biome, roll, &tree)) {
+                continue;
+            }
             const CbSurface s = cb_surface_for(biome);
             const int min_h = tree == MANGROVE ? CB_SEA_LEVEL - 2 : CB_SEA_LEVEL;
             const int soil = s.top == CB_GRASS || s.top == CB_PODZOL || s.top == CB_MUD
@@ -542,7 +550,7 @@ void cb_place_plants(const TerrainGen *tg, TerrainChunk *out, CbArea *area)
                 continue;
             }
 
-            const int biome = cb_area_biome(area, x, z);
+            const int biome = cb_area_biome(tg, area, x, h, z);
             const Flora f = flora_for(biome);
             const CbSurface s = cb_surface_for(biome);
             Rng rng = {pos_hash(tg->seed ^ 0x706C616E74736565ULL, area->bx + x, 1, area->bz + z)};

@@ -16,6 +16,8 @@
 #define CB_SUBCHUNKS   24
 #define CB_SEA_LEVEL   62      /* highest water block */
 #define CB_BIOME_QY    (CB_HEIGHT / 4)
+#define CB_BIOME_XZ    6                 /* quart cells -1..4 per horizontal axis */
+#define CB_BIOME_NY    (CB_BIOME_QY + 2) /* quart cells -17..80 vertically */
 
 /* Order matters: must match CB_BLOCK_KEYS in php_cubiomes.c */
 typedef enum {
@@ -55,8 +57,10 @@ typedef struct {
 
 /* Per-chunk scratch and output buffers. */
 typedef struct {
-    uint8_t blocks[16 * 16 * CB_HEIGHT];   /* CbBlock, [CB_COLUMN_INDEX + y - CB_MIN_Y] */
-    int16_t biomes[4][4][CB_BIOME_QY];     /* Java biome id, [qx][qz][qy] */
+    uint8_t blocks[16 * 16 * CB_HEIGHT];                 /* CbBlock, [CB_COLUMN_INDEX + y - CB_MIN_Y] */
+    int16_t biomes[CB_BIOME_XZ][CB_BIOME_XZ][CB_BIOME_NY]; /* Java biome id, [qi+1][qk+1][qy+17] */
+    uint64_t biome_sha;
+    int bx, bz;                                          /* world block origin of the chunk */
 } TerrainChunk;
 
 void terrain_init(TerrainGen *tg, uint64_t seed, int mc);

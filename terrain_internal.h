@@ -11,9 +11,9 @@
 /* features rooted this many blocks outside a chunk may still reach into it */
 #define CB_FEATURE_MARGIN 7
 
-/* quart lattice around a chunk: cells -2..6 cover the margin and interpolation */
-#define CB_LATTICE_PAD 2
-#define CB_LATTICE     9
+/* quart lattice around a chunk: cells -3..6 cover the margin, Voronoi -2 offset and interpolation */
+#define CB_LATTICE_PAD 3
+#define CB_LATTICE     10
 
 #define CB_CELL_W      4
 #define CB_CELL_H      8
@@ -67,9 +67,19 @@ CbSurface cb_surface_for(int biome);
  * [-CB_FEATURE_MARGIN, 15 + CB_FEATURE_MARGIN]. */
 int cb_area_height(const TerrainGen *tg, CbArea *a, int x, int z);
 
-static inline int cb_area_biome(const CbArea *a, int x, int z)
+static inline int cb_area_biome(const TerrainGen *tg, const CbArea *a, int x, int y, int z)
 {
-    return a->biome[(x >> 2) + CB_LATTICE_PAD][(z >> 2) + CB_LATTICE_PAD];
+    const int px = ((x - 2) >> 2) + CB_LATTICE_PAD;
+    const int pz = ((z - 2) >> 2) + CB_LATTICE_PAD;
+    const int b00 = a->biome[px][pz];
+    if (b00 == a->biome[px][pz + 1]
+        && b00 == a->biome[px + 1][pz]
+        && b00 == a->biome[px + 1][pz + 1]) {
+        return b00;
+    }
+    int x4, y4, z4;
+    voronoiAccess3D(tg->tn.g.sha, a->bx + x, y, a->bz + z, &x4, &y4, &z4);
+    return a->biome[x4 - a->qx0 + CB_LATTICE_PAD][z4 - a->qz0 + CB_LATTICE_PAD];
 }
 
 void cb_place_ores(const TerrainGen *tg, TerrainChunk *out, const CbArea *area);

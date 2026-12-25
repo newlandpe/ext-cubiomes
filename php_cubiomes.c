@@ -30,7 +30,7 @@ static const char *const CB_BLOCK_KEYS[CB_BLOCK_COUNT] = {
     "air", "stone", "deepslate", "bedrock", "water", "grass", "dirt", "sand",
     "gravel", "snow", "snow_block", "ice", "packed_ice", "lava", "sandstone",
     "red_sand", "terracotta", "orange_terracotta", "mycelium", "podzol", "mud",
-    "calcite",
+    "calcite", "granite", "diorite", "andesite", "tuff", "clay",
     "coal_ore", "deepslate_coal_ore", "iron_ore", "deepslate_iron_ore",
     "gold_ore", "deepslate_gold_ore", "diamond_ore", "deepslate_diamond_ore",
     "redstone_ore", "deepslate_redstone_ore", "lapis_ore", "deepslate_lapis_ore",
@@ -51,6 +51,9 @@ static const uint8_t CB_FALLBACK[CB_BLOCK_COUNT] = {
     [CB_TERRACOTTA] = CB_STONE,       [CB_ORANGE_TERRACOTTA] = CB_TERRACOTTA,
     [CB_MYCELIUM] = CB_GRASS,         [CB_PODZOL] = CB_GRASS,
     [CB_MUD] = CB_DIRT,               [CB_CALCITE] = CB_STONE,
+    [CB_GRANITE] = CB_STONE,          [CB_DIORITE] = CB_STONE,
+    [CB_ANDESITE] = CB_STONE,         [CB_TUFF] = CB_DEEPSLATE,
+    [CB_CLAY] = CB_DIRT,
 #define ORE(name) [CB_##name##_ORE] = CB_STONE, [CB_DEEPSLATE_##name##_ORE] = CB_DEEPSLATE
     ORE(COAL), ORE(IRON), ORE(GOLD), ORE(DIAMOND), ORE(REDSTONE), ORE(LAPIS),
     ORE(COPPER), ORE(EMERALD),

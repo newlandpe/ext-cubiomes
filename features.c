@@ -7,8 +7,10 @@
  * (seed, world position), never of already generated blocks outside the chunk.
  */
 #include <stdlib.h>
+#include <string.h>
 
 #include "cubiomes/finders.h"
+#include "cubiomes/features/ore.h"
 #include "structures.h"
 #include "terrain_internal.h"
 
@@ -33,43 +35,85 @@ static inline double rng_double(Rng *r)
 
 /* ---- ores --------------------------------------------------------------- */
 
-enum { ANYWHERE, MOUNTAINS, BADLANDS };
-enum { UNIFORM, TRIANGLE };
-
 typedef struct {
-    uint8_t ore;            /* stone variant; deepslate is ore + 1 */
-    uint8_t shape, where;
-    int16_t min_y, max_y;   /* may exceed the world: those attempts are lost */
-    uint8_t attempts, rarity, size;
-} Vein;
+    int ore_type;
+    uint8_t block;
+    uint8_t is_ore;         /* 1 -> stone/deepslate variant by y < 0 */
+    uint8_t filter;         /* 0=any, 1=mountain, 2=badlands, 3=lush, 4=dripstone */
+} CbOreEntry;
 
-/* the 1.18+ vanilla placement table */
-static const Vein VEINS[] = {
-    {CB_COAL_ORE,     UNIFORM,  ANYWHERE,  136, 319, 30, 1, 17},
-    {CB_COAL_ORE,     TRIANGLE, ANYWHERE,    0, 192, 20, 1, 17},
-    {CB_IRON_ORE,     TRIANGLE, ANYWHERE,   80, 384, 90, 1,  9},
-    {CB_IRON_ORE,     TRIANGLE, ANYWHERE,  -24,  56, 10, 1,  9},
-    {CB_IRON_ORE,     UNIFORM,  ANYWHERE,  -64,  72, 10, 1,  4},
-    {CB_GOLD_ORE,     TRIANGLE, ANYWHERE,  -64,  32,  4, 1,  9},
-    {CB_GOLD_ORE,     UNIFORM,  ANYWHERE,  -64, -48,  1, 2,  9},
-    {CB_GOLD_ORE,     UNIFORM,  BADLANDS,   32, 256, 50, 1,  9},
-    {CB_REDSTONE_ORE, UNIFORM,  ANYWHERE,  -64,  15,  4, 1,  8},
-    {CB_REDSTONE_ORE, TRIANGLE, ANYWHERE,  -96, -32,  8, 1,  8},
-    {CB_DIAMOND_ORE,  TRIANGLE, ANYWHERE, -144,  16,  7, 1,  4},
-    {CB_DIAMOND_ORE,  TRIANGLE, ANYWHERE, -144,  16,  4, 1,  8},
-    {CB_DIAMOND_ORE,  TRIANGLE, ANYWHERE, -144,  16,  1, 9, 12},
-    {CB_LAPIS_ORE,    TRIANGLE, ANYWHERE,  -32,  32,  2, 1,  7},
-    {CB_LAPIS_ORE,    UNIFORM,  ANYWHERE,  -64,  64,  4, 1,  7},
-    {CB_COPPER_ORE,   TRIANGLE, ANYWHERE,  -16, 112, 16, 1, 10},
-    {CB_EMERALD_ORE,  TRIANGLE, MOUNTAINS, -16, 480, 100, 1, 3},
+enum {
+    CB_ORE_ANY = 0,
+    CB_ORE_MOUNTAIN,
+    CB_ORE_BADLANDS,
+    CB_ORE_LUSH,
+    CB_ORE_DRIPSTONE,
 };
 
-static int is_mountain(int biome)
+static const CbOreEntry CB_OVERWORLD_ORES[] = {
+    /* underground rock blobs first so ores can replace them */
+    {DirtOre,           CB_DIRT,        0, CB_ORE_ANY},
+    {GravelOre,         CB_GRAVEL,      0, CB_ORE_ANY},
+    {UpperGraniteOre,   CB_GRANITE,     0, CB_ORE_ANY},
+    {LowerGraniteOre,   CB_GRANITE,     0, CB_ORE_ANY},
+    {UpperDioriteOre,   CB_DIORITE,     0, CB_ORE_ANY},
+    {LowerDioriteOre,   CB_DIORITE,     0, CB_ORE_ANY},
+    {UpperAndesiteOre,  CB_ANDESITE,    0, CB_ORE_ANY},
+    {LowerAndesiteOre,  CB_ANDESITE,    0, CB_ORE_ANY},
+    {TuffOre,           CB_TUFF,        0, CB_ORE_ANY},
+    {ClayOre,           CB_CLAY,        0, CB_ORE_LUSH},
+    /* ores */
+    {UpperCoalOre,      CB_COAL_ORE,    1, CB_ORE_ANY},
+    {LowerCoalOre,      CB_COAL_ORE,    1, CB_ORE_ANY},
+    {UpperIronOre,      CB_IRON_ORE,    1, CB_ORE_ANY},
+    {MiddleIronOre,     CB_IRON_ORE,    1, CB_ORE_ANY},
+    {SmallIronOre,      CB_IRON_ORE,    1, CB_ORE_ANY},
+    {GoldOre,           CB_GOLD_ORE,    1, CB_ORE_ANY},
+    {LowerGoldOre,      CB_GOLD_ORE,    1, CB_ORE_ANY},
+    {ExtraGoldOre,      CB_GOLD_ORE,    1, CB_ORE_BADLANDS},
+    {RedstoneOre,       CB_REDSTONE_ORE,1, CB_ORE_ANY},
+    {LowerRedstoneOre,  CB_REDSTONE_ORE,1, CB_ORE_ANY},
+    {DiamondOre,        CB_DIAMOND_ORE, 1, CB_ORE_ANY},
+    {MediumDiamondOre,  CB_DIAMOND_ORE, 1, CB_ORE_ANY},
+    {LargeDiamondOre,   CB_DIAMOND_ORE, 1, CB_ORE_ANY},
+    {BuriedDiamondOre,  CB_DIAMOND_ORE, 1, CB_ORE_ANY},
+    {LapisOre,          CB_LAPIS_ORE,   1, CB_ORE_ANY},
+    {BuriedLapisOre,    CB_LAPIS_ORE,   1, CB_ORE_ANY},
+    {CopperOre,         CB_COPPER_ORE,  1, CB_ORE_ANY},
+    {LargeCopperOre,    CB_COPPER_ORE,  1, CB_ORE_DRIPSTONE},
+    {EmeraldOre,        CB_EMERALD_ORE, 1, CB_ORE_MOUNTAIN},
+};
+
+static inline int is_base_stone(uint8_t b)
+{
+    return b == CB_STONE || b == CB_DEEPSLATE
+        || b == CB_GRANITE || b == CB_DIORITE
+        || b == CB_ANDESITE || b == CB_TUFF;
+}
+
+static inline int is_exposed_fluid_or_air(uint8_t b)
+{
+    return b == CB_AIR || b == CB_WATER || b == CB_LAVA;
+}
+
+static int is_air_exposed(const TerrainChunk *out, int x, int y, int z)
+{
+    const int idx = CB_COLUMN_INDEX(x, z) + y - CB_MIN_Y;
+    if (y > CB_MIN_Y && is_exposed_fluid_or_air(out->blocks[idx - 1])) return 1;
+    if (y + 1 < CB_MIN_Y + CB_HEIGHT && is_exposed_fluid_or_air(out->blocks[idx + 1])) return 1;
+    if (x > 0 && is_exposed_fluid_or_air(out->blocks[idx - 16 * CB_HEIGHT])) return 1;
+    if (x < 15 && is_exposed_fluid_or_air(out->blocks[idx + 16 * CB_HEIGHT])) return 1;
+    if (z > 0 && is_exposed_fluid_or_air(out->blocks[idx - CB_HEIGHT])) return 1;
+    if (z < 15 && is_exposed_fluid_or_air(out->blocks[idx + CB_HEIGHT])) return 1;
+    return 0;
+}
+
+static int is_mountain_biome(int biome)
 {
     switch (biome) {
         case meadow: case grove: case snowy_slopes: case jagged_peaks:
         case frozen_peaks: case stony_peaks: case cherry_grove: case mountains:
-        case wooded_mountains: case gravelly_mountains:
+        case mountain_edge: case wooded_mountains: case gravelly_mountains:
         case modified_gravelly_mountains:
             return 1;
         default:
@@ -77,103 +121,204 @@ static int is_mountain(int biome)
     }
 }
 
-static int is_badlands(int biome)
+static int is_badlands_biome(int biome)
 {
     return biome == badlands || biome == eroded_badlands
-        || biome == wooded_badlands_plateau || biome == badlands_plateau;
+        || biome == wooded_badlands_plateau || biome == badlands_plateau
+        || biome == modified_wooded_badlands_plateau || biome == modified_badlands_plateau;
 }
 
-static void ore_block(const TerrainGen *tg, TerrainChunk *out, const CbArea *area, const Vein *v,
-                      int x, int y, int z)
+#define CB_ORE_PI 3.14159265358979323846
+#define CB_AY_PAD 8
+#define CB_AY_DIM 20
+
+static float approx_height_at(const TerrainGen *tg, int qx0, int qz0,
+                              uint8_t has_ay[CB_AY_DIM][CB_AY_DIM],
+                              float ay[CB_AY_DIM][CB_AY_DIM], int qx, int qz)
 {
-    uint8_t *b = &out->blocks[CB_COLUMN_INDEX(x, z) + y - CB_MIN_Y];
-    if (*b != CB_STONE && *b != CB_DEEPSLATE) {
-        return;
-    }
-    if (v->where != ANYWHERE) {
-        const int biome = cb_area_biome(tg, area, x, y, z);
-        if (v->where == MOUNTAINS ? !is_mountain(biome) : !is_badlands(biome)) {
-            return;
+    const int ix = qx - qx0 + CB_AY_PAD;
+    const int iz = qz - qz0 + CB_AY_PAD;
+    if (ix >= 0 && ix < CB_AY_DIM && iz >= 0 && iz < CB_AY_DIM) {
+        if (!has_ay[ix][iz]) {
+            mapApproxHeight(&ay[ix][iz], NULL, &tg->tn.g, NULL, qx, qz, 1, 1);
+            has_ay[ix][iz] = 1;
         }
+        return ay[ix][iz];
     }
-    *b = (uint8_t) (v->ore + (*b == CB_DEEPSLATE));
+    float y;
+    mapApproxHeight(&y, NULL, &tg->tn.g, NULL, qx, qz, 1, 1);
+    return y;
 }
 
-/* (ox, oy, oz): vein origin relative to the chunk being generated */
-static void place_vein(const TerrainGen *tg, TerrainChunk *out, const CbArea *area, const Vein *v,
-                       Rng *rng, int ox, int oy, int oz)
+static void place_ore_chunk(const TerrainGen *tg, TerrainChunk *out,
+                            const CbOreEntry *entry, const OreConfig *oconf,
+                            int qx0, int qz0, int bx, int bz,
+                            uint8_t has_ay[CB_AY_DIM][CB_AY_DIM],
+                            float ay[CB_AY_DIM][CB_AY_DIM],
+                            int cx, int cz, Pos3List *pos3s)
 {
-    const double angle = rng_double(rng) * 3.14159265358979323846;
-    const double sx = sin(angle) * v->size / 8.0, sz = cos(angle) * v->size / 8.0;
-    const double y0 = oy + rng_int(rng, 3) - 1, y1 = oy + rng_int(rng, 3) - 1;
+    const int mc = tg->tn.g.mc;
+    const int ore_type = entry->ore_type;
+    const uint64_t pop_seed = getPopulationSeed(mc, tg->seed, cx << 4, cz << 4);
+    RandomSource rnd = {.type = mc <= MC_1_17 ? JAVA_RANDOM : XOROSHIRO_J};
+    absSetSeed(&rnd, pop_seed + oconf->index + 10000 * oconf->step);
 
-    for (int i = 0; i < v->size; i++) {
-        const double t = v->size > 1 ? (double) i / (v->size - 1) : 0.5;
-        const double px = ox + 0.5 + lerpd(t, sx, -sx);
-        const double py = lerpd(t, y0, y1) + 0.5;
-        const double pz = oz + 0.5 + lerpd(t, sz, -sz);
-        const double r = ((sin(3.14159265358979323846 * t) + 1.0)
-                          * rng_double(rng) * v->size / 16.0 + 1.0) / 2.0;
+    int repeat_count;
+    if (ore_type == LargeDiamondOre || ore_type == UpperAndesiteOre
+        || ore_type == UpperDioriteOre || ore_type == UpperGraniteOre) {
+        repeat_count = absNextFloat(&rnd) < 1.0F / oconf->repeatCount;
+    } else if (ore_type == LowerGoldOre) {
+        repeat_count = absNextIntBetween(&rnd, 0, 1);
+    } else {
+        repeat_count = oconf->repeatCount;
+    }
 
-        const int x_hi = (int) floor(px + r), y_hi = (int) floor(py + r), z_hi = (int) floor(pz + r);
-        for (int x = (int) floor(px - r); x <= x_hi; x++) {
-            const double dx = (x + 0.5 - px) / r;
-            if (x < 0 || x > 15 || dx * dx >= 1.0) {
+    for (int i = 0; i < repeat_count; i++) {
+        const Pos3 base_pos = generateBaseOrePosition(mc, oconf, cx, cz, &rnd);
+        if (entry->filter != CB_ORE_ANY || mc >= MC_26_4) {
+            const int biome = terrain_java_biome(tg, base_pos.x, base_pos.y, base_pos.z);
+            if (!isViableOreBiome(mc, ore_type, biome)) {
                 continue;
             }
-            for (int y = (int) floor(py - r); y <= y_hi; y++) {
-                const double dy = (y + 0.5 - py) / r;
-                if (y < CB_MIN_Y || y >= CB_MIN_Y + CB_HEIGHT || dx * dx + dy * dy >= 1.0) {
+            if (mc >= MC_26_4) {
+                OreConfig local;
+                if (!getOreConfig(ore_type, mc, biome, &local)
+                    || local.index != oconf->index || local.step != oconf->step) {
                     continue;
                 }
-                for (int z = (int) floor(pz - r); z <= z_hi; z++) {
-                    const double dz = (z + 0.5 - pz) / r;
-                    if (z >= 0 && z <= 15 && dx * dx + dy * dy + dz * dz < 1.0) {
-                        ore_block(tg, out, area, v, x, y, z);
-                    }
+            }
+        }
+
+        if (mc >= MC_26_4 && oconf->dim == DIM_OVERWORLD
+            && oconf->oreBlock != GRAVEL && oconf->oreBlock != ANDESITE
+            && oconf->oreBlock != DIORITE) {
+            OreConfig normal;
+            if (getOreConfig(ore_type, mc, plains, &normal)
+                && oconf->index != normal.index) {
+                absNextFloat(&rnd);
+                absNextInt(&rnd, 3);
+                absNextInt(&rnd, 3);
+                absSkipN(&rnd, 40);
+            }
+        }
+
+        const float angle = absNextFloat(&rnd) * (float) CB_ORE_PI;
+        const float size = (float) oconf->size / 8.0F;
+        const int amortized_size = (int) ceil(((float) oconf->size / 16.0F * 2.0F + 1.0F) / 2.0F);
+        const double ox_pos = (double) base_pos.x + sin(angle) * (double) size;
+        const double ox_neg = (double) base_pos.x - sin(angle) * (double) size;
+        const double oz_pos = (double) base_pos.z + cos(angle) * (double) size;
+        const double oz_neg = (double) base_pos.z - cos(angle) * (double) size;
+        const double oy_pos = base_pos.y + absNextInt(&rnd, 3) - 2;
+        const double oy_neg = base_pos.y + absNextInt(&rnd, 3) - 2;
+        const int start_x = base_pos.x - (int) ceil(size) - amortized_size;
+        const int start_y = base_pos.y - 2 - amortized_size;
+        const int start_z = base_pos.z - (int) ceil(size) - amortized_size;
+        const int ore_size = 2 * ((int) ceil(size) + amortized_size);
+        const int radius = 2 * (2 + amortized_size);
+        const int end_x = start_x + ore_size - (mc >= MC_26_4);
+        const int end_z = start_z + ore_size - (mc >= MC_26_4);
+
+        int below_surface = 0;
+        for (int qx = start_x >> 2; qx <= end_x >> 2 && !below_surface; qx++) {
+            for (int qz = start_z >> 2; qz <= end_z >> 2; qz++) {
+                const float y = approx_height_at(tg, qx0, qz0, has_ay, ay, qx, qz);
+                if (start_y <= (int) floor(y)) {
+                    below_surface = 1;
+                    break;
                 }
             }
+        }
+        if (!below_surface) {
+            continue;
+        }
+
+        pos3s->size = 0;
+        generateVeinPart(mc, oconf, &rnd, ox_pos, ox_neg, oz_pos, oz_neg,
+                         oy_pos, oy_neg, start_x, start_y, start_z,
+                         ore_size, radius, pos3s);
+
+        for (int j = 0; j < pos3s->size; j++) {
+            const Pos3 p = pos3s->pos3s[j];
+            const int lx = p.x - bx;
+            const int lz = p.z - bz;
+            if (lx < 0 || lx > 15 || lz < 0 || lz > 15
+                || p.y < CB_MIN_Y || p.y >= CB_MIN_Y + CB_HEIGHT) {
+                continue;
+            }
+            uint8_t *b = &out->blocks[CB_COLUMN_INDEX(lx, lz) + p.y - CB_MIN_Y];
+            if (!is_base_stone(*b)) {
+                continue;
+            }
+            if (oconf->discardChanceOnAirExposure > 0.0f
+                && is_air_exposed(out, lx, p.y, lz)) {
+                if (oconf->discardChanceOnAirExposure >= 1.0f) {
+                    continue;
+                }
+                const double r = (double) (pos_hash(tg->seed ^ (uint64_t) ore_type,
+                                                    p.x, p.y, p.z) >> 11)
+                               / 9007199254740992.0;
+                if (r < (double) oconf->discardChanceOnAirExposure) {
+                    continue;
+                }
+            }
+            *b = entry->is_ore ? (uint8_t) (entry->block + (p.y < 0)) : entry->block;
         }
     }
 }
 
 void cb_place_ores(const TerrainGen *tg, TerrainChunk *out, const CbArea *area)
 {
-    const int cx = area->bx / 16, cz = area->bz / 16;
+    const int bx = area->bx, bz = area->bz;
+    const int cx = bx >> 4, cz = bz >> 4;
+    const int qx0 = bx >> 2, qz0 = bz >> 2;
+    int has_filter[5] = {1, 0, 0, 0, 0};
 
-    for (size_t n = 0; n < sizeof(VEINS) / sizeof(*VEINS); n++) {
-        const Vein *v = &VEINS[n];
-        const int reach = v->size / 8 + v->size / 16 + 2;
-
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                const uint64_t base = pos_hash(tg->seed ^ 0x6F72657665696E73ULL,
-                                               cx + dx, (int) n, cz + dz);
-                for (int a = 0; a < v->attempts; a++) {
-                    /* every attempt has its own stream, so skipping one that
-                     * cannot reach this chunk does not disturb the others */
-                    Rng rng = {cb_mix(base + (uint64_t) a * 0xD1B54A32D192ED03ULL)};
-
-                    if (v->rarity > 1 && rng_int(&rng, v->rarity) != 0) {
-                        continue;
-                    }
-                    const int ox = dx * 16 + rng_int(&rng, 16);
-                    const int oz = dz * 16 + rng_int(&rng, 16);
-                    if (ox < -reach || ox > 15 + reach || oz < -reach || oz > 15 + reach) {
-                        continue;
-                    }
-                    const int range = v->max_y - v->min_y;
-                    const int oy = v->shape == UNIFORM
-                        ? v->min_y + rng_int(&rng, range + 1)
-                        : v->min_y + rng_int(&rng, range / 2 + 1) + rng_int(&rng, range - range / 2 + 1);
-                    if (oy < CB_MIN_Y || oy >= CB_MIN_Y + CB_HEIGHT) {
-                        continue;
-                    }
-                    place_vein(tg, out, area, v, &rng, ox, oy, oz);
+    for (int i = 0; i < CB_LATTICE; i++) {
+        for (int k = 0; k < CB_LATTICE; k++) {
+            const int b = area->biome[i][k];
+            if (is_mountain_biome(b)) has_filter[CB_ORE_MOUNTAIN] = 1;
+            if (is_badlands_biome(b)) has_filter[CB_ORE_BADLANDS] = 1;
+        }
+    }
+    for (int ix = 0; ix < CB_BIOME_XZ; ix++) {
+        for (int iz = 0; iz < CB_BIOME_XZ; iz++) {
+            for (int iy = 0; iy < CB_BIOME_NY; iy++) {
+                const int b = out->biomes[ix][iz][iy];
+                if (b == lush_caves) has_filter[CB_ORE_LUSH] = 1;
+                if (b == dripstone_caves || (tg->tn.g.mc <= MC_1_19_2 && b == deep_dark)) {
+                    has_filter[CB_ORE_DRIPSTONE] = 1;
                 }
+                if (is_mountain_biome(b)) has_filter[CB_ORE_MOUNTAIN] = 1;
+                if (is_badlands_biome(b)) has_filter[CB_ORE_BADLANDS] = 1;
             }
         }
     }
+
+    uint8_t has_ay[CB_AY_DIM][CB_AY_DIM];
+    float ay[CB_AY_DIM][CB_AY_DIM];
+    memset(has_ay, 0, sizeof(has_ay));
+
+    Pos3List pos3s;
+    createPos3List(&pos3s, 512);
+
+    for (size_t n = 0; n < sizeof(CB_OVERWORLD_ORES) / sizeof(*CB_OVERWORLD_ORES); n++) {
+        const CbOreEntry *entry = &CB_OVERWORLD_ORES[n];
+        if (!has_filter[entry->filter]) {
+            continue;
+        }
+        OreConfig oconf;
+        if (!getOreConfig(entry->ore_type, tg->tn.g.mc, -1, &oconf)) {
+            continue;
+        }
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                place_ore_chunk(tg, out, entry, &oconf, qx0, qz0, bx, bz,
+                                has_ay, ay, cx + dx, cz + dz, &pos3s);
+            }
+        }
+    }
+    freePos3List(&pos3s);
 }
 
 /* ---- trees -------------------------------------------------------------- */

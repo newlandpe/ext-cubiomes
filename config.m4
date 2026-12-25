@@ -21,7 +21,8 @@ if test "$PHP_CUBIOMES" != "no"; then
     cubiomes/xrms.c cubiomes/util.c \
     cubiomes/features/abandoned_camp.c cubiomes/features/end_city.c \
     cubiomes/features/fortress.c cubiomes/features/mineshaft.c \
-    cubiomes/features/ocean_ruin.c cubiomes/features/stronghold.c,
+    cubiomes/features/ocean_ruin.c cubiomes/features/ore.c \
+    cubiomes/features/stronghold.c,
     $ext_shared,, $CUBIOMES_CFLAGS)
 
   PHP_ADD_BUILD_DIR($ext_builddir/cubiomes)

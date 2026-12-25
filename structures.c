@@ -1,4 +1,4 @@
-#include "finders.h"
+#include "cubiomes/finders.h"
 #include "structures.h"
 
 /* reach: how far (in blocks, per axis) a structure may extend from the centre

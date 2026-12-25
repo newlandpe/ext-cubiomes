@@ -8,7 +8,7 @@
  */
 #include <stdlib.h>
 
-#include "finders.h"
+#include "cubiomes/finders.h"
 #include "structures.h"
 #include "terrain_internal.h"
 

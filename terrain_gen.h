@@ -7,7 +7,7 @@
 
 #include <stdint.h>
 
-#include "generator.h"
+#include "cubiomes/generator.h"
 
 #define CB_MIN_Y       (-64)
 #define CB_HEIGHT      384

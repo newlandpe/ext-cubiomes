@@ -15,10 +15,10 @@ if test "$PHP_CUBIOMES" != "no"; then
 
   PHP_NEW_EXTENSION(cubiomes,
     php_cubiomes.c chunk_packer.c terrain_gen.c features.c structures.c \
-    noise.c biomes.c layers.c \
-    biomenoise.c generator.c finders.c,
+    cubiomes/noise.c cubiomes/biomes.c cubiomes/layers.c \
+    cubiomes/biomenoise.c cubiomes/generator.c cubiomes/finders.c,
     $ext_shared,, $CUBIOMES_CFLAGS)
 
-  PHP_ADD_BUILD_DIR($ext_builddir)
+  PHP_ADD_BUILD_DIR($ext_builddir/cubiomes)
   PHP_ADD_EXTENSION_DEP(cubiomes, chunkutils2)
 fi

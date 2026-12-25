@@ -6,7 +6,7 @@
 #define CUBIOMES_BIOME_MAP_H
 
 #include <stdint.h>
-#include "biomes.h"
+#include "cubiomes/biomes.h"
 
 #define CB_BEDROCK_PLAINS 1
 

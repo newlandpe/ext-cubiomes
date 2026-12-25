@@ -11,7 +11,7 @@ declare(strict_types=1);
 
 const LINKS_API = "https://net-secondary.web.minecraft-services.net/api/v1.0/download/links";
 const VERSION_URL = "https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-%s.zip";
-const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) CubiomesGenerator-fetch-structures/1.0";
+const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36";
 const MAX_TEMPLATE_BYTES = 32 * 1024 * 1024;
 
 function usage() : void{
@@ -58,7 +58,9 @@ function httpGet(string $url, $sink) : void{
 		curl_setopt_array($curl, [
 			CURLOPT_FILE => $sink,
 			CURLOPT_USERAGENT => USER_AGENT,
+			CURLOPT_REFERER => "https://www.minecraft.net/en-us/download/server/bedrock",
 			CURLOPT_HTTPHEADER => ["Accept: */*", "Accept-Language: en-US,en;q=0.9"],
+			CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
 			CURLOPT_FOLLOWLOCATION => false,
 			CURLOPT_CONNECTTIMEOUT => 20,
 			CURLOPT_LOW_SPEED_LIMIT => 1024,

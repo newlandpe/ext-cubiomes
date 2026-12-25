@@ -54,7 +54,7 @@ The parser reads both formats (`.mcstructure` versions 1 and 2).
 | Desert pyramid, jungle temple, witch hut, monument | **Not generated:** BDS has no templates for them |
 
 > [!NOTE]
-> Structure generation is partial: chests have no loot, villagers and mobs do not spawn, and structure processors for moss, cracks, and zombie villages are not applied. Waterlogging is ignored, and blocks PocketMine does not support, including pistons and sculk sensors, are skipped.
+> Structure generation is partial: chests have no loot, villagers and mobs do not spawn, and structure processors for moss, cracks, and zombie villages are not applied. Waterlogging is ignored, and the translator skips block states the target PocketMine API does not provide.
 >
 > Fossil and coral reef locations are chosen from the world seed because Cubiomes does not provide their placement positions; they therefore differ from Java. Mansions use Java's locations for the same seed when terrain is at least Y=60, but their room layouts differ. BDS does not provide jigsaw pool lists or weights, so village pools are inferred from directories and pieces are chosen equally. Villages look vanilla but do not match Java exactly.
 

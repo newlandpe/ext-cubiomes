@@ -81,7 +81,7 @@ stone or deepslate is left in place). Trees: `{oak,birch,spruce,jungle,acacia,da
 and `_leaves`. Plants: `short_grass fern poppy dandelion sugar_cane cactus dead_bush`.
 Missing tree or plant keys disable the corresponding feature.
 
-                                                                            ## Tests
+## Tests
 
 ```bash
 php -d extension=./modules/cubiomes.so tests/test_gen.php                   # PM_SRC=... checks BiomeIds

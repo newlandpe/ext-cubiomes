@@ -67,7 +67,8 @@ new Cubiomes\WorldGenerator(
     int $seed,
     array $blockStateMap,
     int $mcVersion = Cubiomes\MC_1_21,
-    int $dimension = Cubiomes\DIM_OVERWORLD
+    int $dimension = Cubiomes\DIM_OVERWORLD,
+    int $flags = 0
 )
 generateChunk(int $chunkX, int $chunkZ): array
     // [blocks, biomes]; subY keys -4..19 (Overworld >=1.18), 0..15 (Overworld <1.18), 0..7 (Nether/End)
@@ -76,21 +77,34 @@ getStructuresForChunk(int $chunkX, int $chunkZ): array
 getFossilsForChunk(int $chunkX, int $chunkZ): array
     // coal_fossil and diamond_fossil positions, rotations, sizes and ore counts
 getStructureVariant(string $type, int $x, int $z): ?array
+    // includes terrain-validated nether_fossil + hasGhast flag
 getStructurePieces(string $type, int $x, int $z, int $maxPieces = 256): array
 getStrongholds(int $limit = 128): array
+isViableEndCityTerrain(int $x, int $z): bool
+getFixedEndGateways(): array                     // 20 inner End gateways
+getLinkedEndGateway(int $srcX, int $srcZ): array // ['chunkX', 'chunkZ', 'x', 'z'] (DIM_END)
+getVillageHouseList(int $chunkX, int $chunkZ): array // pre-1.14 village house counts
 getSpawn(): array                                // ['x' => int, 'y' => int, 'z' => int]
 isSlimeChunk(int $chunkX, int $chunkZ): bool
 getJavaBiomeAt(int $x, int $y, int $z): int      // 1:1 with 3D Voronoi zoom
 getSurfaceHeight(int $x, int $z): int
+checkForBiomes(int $x, int $z, int $w, int $h, array $required, array $excluded = [], array $matchAny = [], int $scale = 4, int $y = 0): bool
+getBiomeCenters(int $x, int $z, int $w, int $h, int $biomeId, int $minSize = 1, int $tolerance = 1, int $limit = 64): array
+monteCarloBiomes(int $x, int $z, int $w, int $h, array $targetBiomes, float $coverage, float $confidence = 0.95, int $scale = 4, int $y = 0): bool
+static isQuadBase(string $type, int $seed, int $mcVersion = Cubiomes\MC_1_21, int $radius = 128): float
+static getQuadHutConstellation(int $seed): int
+static scanForQuads(string $type, int $seed, int $regX, int $regZ, int $regW, int $regH, int $mcVersion = Cubiomes\MC_1_21, int $radius = 128, int $limit = 64): array
+static getOptimalAfk(array $positions, int $ax, int $ay, int $az): array
 static generateLoot(string $lootTable, int $lootSeed, int $mcVersion = Cubiomes\MC_1_21): array
+    // each entry: ['item', 'count', 'enchantments', 'effect' => ?['id', 'duration']]
 static javaToBedrockBiome(int $id): int          // unknown IDs -> plains
 ```
 
-Version constants: `Cubiomes\MC_1_13` through `Cubiomes\MC_1_21_11` (aliased as `Cubiomes\MC_1_21`, default) and `Cubiomes\MC_26_1`..`Cubiomes\MC_26_4` (`Cubiomes\MC_NEWEST`). Dimension constants: `Cubiomes\DIM_NETHER`, `Cubiomes\DIM_OVERWORLD`, `Cubiomes\DIM_END`. All constants are also exposed on `Cubiomes\WorldGenerator`.
+Version constants: `Cubiomes\MC_1_13` through `Cubiomes\MC_1_21_11` (aliased as `Cubiomes\MC_1_21`, default) and `Cubiomes\MC_26_1`..`Cubiomes\MC_26_4` (`Cubiomes\MC_NEWEST`). Dimension constants: `Cubiomes\DIM_NETHER`, `Cubiomes\DIM_OVERWORLD`, `Cubiomes\DIM_END`. Generator flags: `Cubiomes\LARGE_BIOMES`, `Cubiomes\FORCE_OCEAN_VARIANTS`. Quad constellation constants: `Cubiomes\CST_NONE`, `Cubiomes\CST_IDEAL`, `Cubiomes\CST_CLASSIC`, `Cubiomes\CST_NORMAL`, `Cubiomes\CST_BARELY`. All constants are also exposed on `Cubiomes\WorldGenerator`.
 
 Required block map keys: `air stone deepslate bedrock water grass dirt sand gravel snow`
 (`snow` is the snow layer). Optional keys (fallbacks are used if absent): `snow_block ice packed_ice lava
-sandstone red_sand terracotta orange_terracotta mycelium podzol mud calcite granite diorite andesite tuff clay`.
+sandstone red_sand terracotta orange_terracotta mycelium podzol mud calcite granite diorite andesite tuff clay infested_stone`.
 Nether/End optional keys: `netherrack soul_sand soul_soil basalt blackstone crimson_nylium warped_nylium magma
 nether_quartz_ore nether_gold_ore ancient_debris end_stone`.
 Unknown keys raise `ValueError`.
@@ -108,6 +122,7 @@ php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_th
 php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_features.php  # ores, trees, plants
 php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_structures.php
 php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_loot.php
+php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_seed_finder.php
 ```
 
 PocketMine plugin tests and the real-server harness live in [CubiomesGenerator](https://github.com/newlandpe/CubiomesGenerator).

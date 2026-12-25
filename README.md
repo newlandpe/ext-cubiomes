@@ -73,6 +73,8 @@ getSurfaceHeight(int $x, int $z): int            // before caves are carved
 static javaToBedrockBiome(int $id): int          // unknown IDs -> plains
 ```
 
+Version constants: `Cubiomes\MC_1_18` through `Cubiomes\MC_1_21_11` (aliased as `Cubiomes\MC_1_21`, default) and `Cubiomes\MC_26_1`..`Cubiomes\MC_26_4` (`Cubiomes\MC_NEWEST`). They are also exposed on `Cubiomes\WorldGenerator`.
+
 Required block map keys: `air stone deepslate bedrock water grass dirt sand gravel snow`
 (`snow` is the snow layer). Optional keys (fallbacks are used if absent): `snow_block ice packed_ice lava
 sandstone red_sand terracotta orange_terracotta mycelium podzol mud calcite`.
@@ -96,10 +98,10 @@ PocketMine plugin tests and the real-server harness live in [CubiomesGenerator](
 
 ## Exact and approximate behavior
 
-* Climate noise and biomes come from cubiomes (4×4×4, as in Java).
-* Overall height comes from the cubiomes offset spline (`surfaceY = 128 * depth(y=0)`).
-* Terrain detail, rivers, caves, and surface rules use custom approximations. Blocks **do not** match a Java world with the same seed.
+* Climate noise and biomes come from `xpple/cubiomes` (4×4×4, as in Java).
+* 3D terrain shape (including overhangs, mountains, rivers, and noise caves — cheese, spaghetti 2D/3D, noodle, pillars, and entrances) and cave/canyon carvers come from `xpple/cubiomes` (`terrainnoise` and `carver`), matching Java 1.18+ density.
+* Aquifers (simplified to sea-level water and lava below Y = -55), surface painting, ores, trees, and plants remain custom approximations, so final blocks **do not** match a Java world 1:1.
 * Ores follow the 1.18+ height distribution (veins exposed to air are not filtered, so there are somewhat more diamonds than in vanilla). Tree and plant shapes are simplified; large oaks, bamboo, vines, and hanging vines are not generated.
 * Trees do not grow near villages, outposts, igloos, shipwrecks, or portals, **even when templates are not installed**.
 * The Nether and End are not supported.
-* Water and lava are static. Near rivers, a cave may occasionally open sideways into water.
+* Water and lava are static. A solid lid is preserved under oceans and rivers so carvers do not open straight into surface water.

@@ -103,11 +103,14 @@ function latestServerUrl() : string{
 /**
  * Where a file inside a BDS tree belongs.
  *
- * @return array{string, string}|null [behaviour pack, path below structures/]
+ * @return array{string, string}|null [behaviour pack, path below the destination]
  */
 function classify(string $path) : ?array{
 	$path = str_replace("\\", "/", $path);
-	if(preg_match('~(?:^|/)behavior_packs/(vanilla(?:_[0-9][0-9.]*)?)/structures/(.+\.(?:nbt|mcstructure))$~D', $path, $m) !== 1){
+	$pack = '(?:^|/)behavior_packs/(vanilla(?:_[0-9][0-9.]*)?)/';
+	if(preg_match("~{$pack}structures/(.+\\.(?:nbt|mcstructure))$~D", $path, $m) !== 1
+		//village chest loot, which cubiomes does not have
+		&& preg_match("~{$pack}(loot_tables/chests/village/.+\\.json)$~D", $path, $m) !== 1){
 		return null;
 	}
 	//the entry name comes from the archive: it must not leave the destination
@@ -238,7 +241,7 @@ if(is_dir($source)){
 	$templates = collectFromZip($zip);
 }
 if($templates === []){
-	fail("no behavior_packs/vanilla*/structures templates found in the source");
+	fail("no behavior_packs/vanilla* templates or loot tables found in the source");
 }
 
 foreach($templates as $relative => $read){
@@ -255,4 +258,4 @@ removeTree($out);
 if(!rename($staging, $out)){
 	fail("cannot move the templates to $out");
 }
-echo count($templates) . " structure templates extracted to $out\n";
+echo count($templates) . " files (structure templates and village loot) extracted to $out\n";

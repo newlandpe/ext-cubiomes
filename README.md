@@ -63,21 +63,36 @@ Blocks with block entities (chests, beds, pots) receive their block entities on 
 ## API
 
 ```php
-new Cubiomes\WorldGenerator(int $seed, array $blockStateMap, int $mcVersion = Cubiomes\MC_1_21)
-generateChunk(int $chunkX, int $chunkZ): array   // [blocks, biomes], subY keys -4..19
+new Cubiomes\WorldGenerator(
+    int $seed,
+    array $blockStateMap,
+    int $mcVersion = Cubiomes\MC_1_21,
+    int $dimension = Cubiomes\DIM_OVERWORLD
+)
+generateChunk(int $chunkX, int $chunkZ): array
+    // [blocks, biomes]; subY keys -4..19 (Overworld >=1.18), 0..15 (Overworld <1.18), 0..7 (Nether/End)
 getStructuresForChunk(int $chunkX, int $chunkZ): array
-    // list<array{type: string, x: int, z: int}>: structures whose blocks may reach this chunk;
-    // x, z are block coordinates of the starting chunk
-getJavaBiomeAt(int $x, int $y, int $z): int      // directly from cubiomes
-getSurfaceHeight(int $x, int $z): int            // before caves are carved
+    // list<array{type: string, x: int, z: int}> for the generator's dimension
+getFossilsForChunk(int $chunkX, int $chunkZ): array
+    // coal_fossil and diamond_fossil positions, rotations, sizes and ore counts
+getStructureVariant(string $type, int $x, int $z): ?array
+getStructurePieces(string $type, int $x, int $z, int $maxPieces = 256): array
+getStrongholds(int $limit = 128): array
+getSpawn(): array                                // ['x' => int, 'y' => int, 'z' => int]
+isSlimeChunk(int $chunkX, int $chunkZ): bool
+getJavaBiomeAt(int $x, int $y, int $z): int      // 1:1 with 3D Voronoi zoom
+getSurfaceHeight(int $x, int $z): int
+static generateLoot(string $lootTable, int $lootSeed, int $mcVersion = Cubiomes\MC_1_21): array
 static javaToBedrockBiome(int $id): int          // unknown IDs -> plains
 ```
 
-Version constants: `Cubiomes\MC_1_18` through `Cubiomes\MC_1_21_11` (aliased as `Cubiomes\MC_1_21`, default) and `Cubiomes\MC_26_1`..`Cubiomes\MC_26_4` (`Cubiomes\MC_NEWEST`). They are also exposed on `Cubiomes\WorldGenerator`.
+Version constants: `Cubiomes\MC_1_13` through `Cubiomes\MC_1_21_11` (aliased as `Cubiomes\MC_1_21`, default) and `Cubiomes\MC_26_1`..`Cubiomes\MC_26_4` (`Cubiomes\MC_NEWEST`). Dimension constants: `Cubiomes\DIM_NETHER`, `Cubiomes\DIM_OVERWORLD`, `Cubiomes\DIM_END`. All constants are also exposed on `Cubiomes\WorldGenerator`.
 
 Required block map keys: `air stone deepslate bedrock water grass dirt sand gravel snow`
 (`snow` is the snow layer). Optional keys (fallbacks are used if absent): `snow_block ice packed_ice lava
-sandstone red_sand terracotta orange_terracotta mycelium podzol mud calcite`.
+sandstone red_sand terracotta orange_terracotta mycelium podzol mud calcite granite diorite andesite tuff clay`.
+Nether/End optional keys: `netherrack soul_sand soul_soil basalt blackstone crimson_nylium warped_nylium magma
+nether_quartz_ore nether_gold_ore ancient_debris end_stone`.
 Unknown keys raise `ValueError`.
 
 Ores: `{coal,iron,gold,diamond,redstone,lapis,copper,emerald}_ore` and `deepslate_*_ore` (without them,
@@ -88,20 +103,19 @@ Missing tree or plant keys disable the corresponding feature.
 ## Tests
 
 ```bash
-php -d extension=./modules/cubiomes.so tests/test_gen.php                   # PM_SRC=... checks BiomeIds
-php -d extension=./modules/cubiomes.so tests/test_threads.php               # requires pmmpthread
-php -d extension=./modules/cubiomes.so tests/test_features.php              # ores, trees, plants
-php -d extension=./modules/cubiomes.so tests/test_structures.php
+php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_gen.php       # PM_SRC=... checks BiomeIds
+php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_threads.php   # requires pmmpthread
+php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_features.php  # ores, trees, plants
+php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_structures.php
+php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_loot.php
 ```
 
 PocketMine plugin tests and the real-server harness live in [CubiomesGenerator](https://github.com/newlandpe/CubiomesGenerator).
 
 ## Exact and approximate behavior
 
-* Climate noise and biomes come from `xpple/cubiomes` (4×4×4, as in Java).
-* 3D terrain shape (including overhangs, mountains, rivers, and noise caves — cheese, spaghetti 2D/3D, noodle, pillars, and entrances) and cave/canyon carvers come from `xpple/cubiomes` (`terrainnoise` and `carver`), matching Java 1.18+ density.
-* Aquifers (simplified to sea-level water and lava below Y = -55), surface painting, ores, trees, and plants remain custom approximations, so final blocks **do not** match a Java world 1:1.
-* Ores follow the 1.18+ height distribution (veins exposed to air are not filtered, so there are somewhat more diamonds than in vanilla). Tree and plant shapes are simplified; large oaks, bamboo, vines, and hanging vines are not generated.
+* Climate noise, 3D biomes with 1:1 Voronoi zoom (`voronoiAccess3D`), 3D terrain density (`terrainnoise`), cave/canyon carvers (`carver`), ores and underground rock blobs (`ore`), Overworld fossils (`overworld_fossil`), spawn (`getSpawn`), slime chunks (`isSlimeChunk`), structure positions/variants/pieces, strongholds, and chest loot tables (`loot`) come from `xpple/cubiomes`.
+* Overworld (1.13+), Nether, and End are supported.
+* Aquifers (simplified to sea-level water and lava below Y = -55 in 1.18+ Overworld, Y = 10 in pre-1.18 Overworld, Y = 31 in Nether), surface painting, trees, and plants remain custom approximations, so final blocks **do not** match a Java world 1:1.
 * Trees do not grow near villages, outposts, igloos, shipwrecks, or portals, **even when templates are not installed**.
-* The Nether and End are not supported.
-* Water and lava are static. A solid lid is preserved under oceans and rivers so carvers do not open straight into surface water.
+* Water and lava are static. Carvers avoid exposing water directly above or horizontally adjacent to prevent floating water without adding hard shoreline walls.

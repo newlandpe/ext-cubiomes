@@ -14,6 +14,8 @@ final class StructureTemplate{
 
 	/** @var array<int, StructureTemplate> */
 	private array $rotations = [];
+	/** @var array<int, StructureTemplate> */
+	private array $mirrors = [];
 
 	/**
 	 * @param array<int, int>   $blocks     index() => block state ID
@@ -74,6 +76,28 @@ final class StructureTemplate{
 			$jigsaws[] = new Jigsaw($rx, $j->y, $rz, BlockRotator::facing($j->front, $turns), $j->name, $j->target, $j->pool);
 		}
 		return new self($sizeX, $this->sizeY, $sizeZ, $blocks, $tiles, $jigsaws);
+	}
+
+	/** This template reflected: west to east if $flipX, else north to south. */
+	public function mirrored(bool $flipX) : self{
+		return $this->mirrors[(int) $flipX] ??= $this->mirror($flipX);
+	}
+
+	private function mirror(bool $flipX) : self{
+		$newIndex = function(int $index) use ($flipX) : int{
+			[$x, $y, $z] = $this->position($index);
+			return $flipX ? $this->index($this->sizeX - 1 - $x, $y, $z) : $this->index($x, $y, $this->sizeZ - 1 - $z);
+		};
+		$blocks = [];
+		$cache = [];
+		foreach($this->blocks as $index => $id){
+			$blocks[$newIndex($index)] = $cache[$id] ??= BlockRotator::mirrorStateId($id, $flipX);
+		}
+		$tiles = [];
+		foreach($this->tileBlocks as $index => $block){
+			$tiles[$newIndex($index)] = BlockRotator::mirror($block, $flipX);
+		}
+		return new self($this->sizeX, $this->sizeY, $this->sizeZ, $blocks, $tiles);
 	}
 
 	/**

@@ -416,7 +416,7 @@ static int clearance(int kind)
     switch (kind) {
         case Village:       return 64;
         case Outpost:       return 24;
-        case Mansion:       return 0;       /* not built by the plugin */
+        case Mansion:       return 0;       /* the forest grows up to its walls */
         case Igloo:         return 10;
         case Shipwreck:     return 14;
         case Ruined_Portal: return 10;

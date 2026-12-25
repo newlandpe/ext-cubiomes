@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace CubiomesGen\structure;
 
 use pocketmine\block\Block;
+use pocketmine\block\Door;
 use pocketmine\block\Lever;
 use pocketmine\block\RuntimeBlockStateRegistry;
 use pocketmine\block\utils\LeverFacing;
+use pocketmine\block\Stair;
 use pocketmine\block\utils\MultiAnyFacingTrait;
+use pocketmine\block\utils\StairShape;
 use pocketmine\block\Vine;
 use pocketmine\block\Wall;
 use pocketmine\math\Axis;
@@ -81,6 +84,60 @@ final class BlockRotator{
 			if(($turns & 1) === 1 && $axis !== Axis::Y){
 				$block->setAxis($axis === Axis::X ? Axis::Z : Axis::X);
 			}
+		}
+		return $block;
+	}
+
+	public static function mirrorStateId(int $stateId, bool $flipX) : int{
+		return self::mirror(RuntimeBlockStateRegistry::getInstance()->fromStateId($stateId), $flipX)->getStateId();
+	}
+
+	/** Reflects a block: west to east if $flipX, else north to south. */
+	public static function mirror(Block $block, bool $flipX) : Block{
+		$block = clone $block;
+		$axis = $flipX ? Axis::X : Axis::Z;
+		$face = static fn(int $f) : int => Facing::axis($f) === $axis ? Facing::opposite($f) : $f;
+
+		if($block instanceof Lever){
+			$facing = $block->getFacing();
+			if(Facing::axis($facing->getFacing()) !== Axis::Y){
+				$block->setFacing(self::leverWall($face($facing->getFacing())));
+			}
+		}elseif($block instanceof Wall){
+			$connections = [];
+			foreach($block->getConnections() as $side => $type){
+				$connections[$face($side)] = $type;
+			}
+			$block->setConnections($connections);
+		}elseif(method_exists($block, "isConnectedAt") && method_exists($block, "setConnectedAt")){
+			$connected = [];
+			foreach(self::HORIZONTAL as $side){
+				$connected[$face($side)] = $block->isConnectedAt($side);
+			}
+			foreach($connected as $side => $value){
+				$block->setConnectedAt($side, $value);
+			}
+		}elseif($block instanceof Vine || isset((class_uses($block) ?: [])[MultiAnyFacingTrait::class])){
+			$block->setFaces(array_map($face, array_values($block->getFaces())));
+		}elseif(method_exists($block, "getFacing") && method_exists($block, "setFacing")){
+			$facing = $block->getFacing();
+			if(is_int($facing)){
+				$block->setFacing($face($facing));
+			}
+		}elseif(method_exists($block, "getRotation") && method_exists($block, "setRotation")){
+			$block->setRotation((($flipX ? 16 : 8) - $block->getRotation() + 16) % 16);
+		}
+		//left and right change places
+		if($block instanceof Stair){
+			$block->setShape(match($block->getShape()){
+				StairShape::INNER_LEFT => StairShape::INNER_RIGHT,
+				StairShape::INNER_RIGHT => StairShape::INNER_LEFT,
+				StairShape::OUTER_LEFT => StairShape::OUTER_RIGHT,
+				StairShape::OUTER_RIGHT => StairShape::OUTER_LEFT,
+				default => StairShape::STRAIGHT,
+			});
+		}elseif($block instanceof Door){
+			$block->setHingeRight(!$block->isHingeRight());
 		}
 		return $block;
 	}

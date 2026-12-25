@@ -85,8 +85,18 @@ final class Main extends PluginBase{
 		for($r = 0; $r < 200 && count($targets) < 3; $r += 3){
 			foreach([[$r, $r], [-$r, $r], [$r, -$r], [-$r, -$r], [$r, 0], [0, $r], [-$r, 0], [0, -$r]] as [$cx, $cz]){
 				foreach($native->getStructuresForChunk($cx, $cz) as $s){
-					if(in_array($s["type"], ["village", "pillager_outpost", "igloo"], true)){
+					if(in_array($s["type"], ["village", "pillager_outpost", "igloo", "mansion"], true)){
 						$targets[$s["type"]] ??= $s;
+					}
+				}
+			}
+		}
+		//mansions are too rare for the rays above: look everywhere, once
+		for($cx = -1200; $cx <= 1200 && !isset($targets["mansion"]); $cx += 10){
+			for($cz = -1200; $cz <= 1200 && !isset($targets["mansion"]); $cz += 10){
+				foreach($native->getStructuresForChunk($cx, $cz) as $s){
+					if($s["type"] === "mansion"){
+						$targets["mansion"] = $s;
 					}
 				}
 			}
@@ -96,7 +106,7 @@ final class Main extends PluginBase{
 		}
 		$coords = [];
 		foreach($targets as $type => $s){
-			$radius = $type === "village" ? 5 : 1;
+			$radius = match($type){ "village", "mansion" => 5, default => 1 };
 			for($x = -$radius; $x <= $radius; ++$x){
 				for($z = -$radius; $z <= $radius; ++$z){
 					$coords[] = [($s["x"] >> 4) + $x, ($s["z"] >> 4) + $z];

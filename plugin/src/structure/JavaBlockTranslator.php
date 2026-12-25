@@ -134,7 +134,13 @@ final class JavaBlockTranslator{
 	 */
 	private static function modernize(string $name, array $p) : array{
 		$variant = $p["variant"] ?? $p["type"] ?? null;
+		if(isset($p["color"]) && ($name === "wool" || $name === "carpet")){
+			return [($p["color"] === "silver" ? "light_gray" : $p["color"]) . "_$name", []];
+		}
 		return match($name){
+			"stone" => [$p["variant"] ?? "stone", []],
+			"dirt" => [$p["variant"] ?? "dirt", $p],
+			"smooth_andesite" => ["polished_andesite", []],
 			"planks" => [($variant ?? "oak") . "_planks", $p],
 			"log", "log2" => [($variant ?? ($name === "log" ? "oak" : "dark_oak")) . "_log", $p],
 			"leaves", "leaves2" => [($variant ?? ($name === "leaves" ? "oak" : "dark_oak")) . "_leaves",

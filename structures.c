@@ -12,7 +12,7 @@ static const struct {
     {Outpost,        48, "pillager_outpost"},
     {Ancient_City,  128, "ancient_city"},
     {Trail_Ruins,    80, "trail_ruins"},
-    {Mansion,        64, "mansion"},
+    {Mansion,        96, "mansion"},
     {Igloo,          32, "igloo"},
     {Shipwreck,      48, "shipwreck"},
     {Ocean_Ruin,     48, "ocean_ruin"},

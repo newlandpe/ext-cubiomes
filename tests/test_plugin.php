@@ -163,6 +163,14 @@ check($unknown === [], "every block translates" . ($unknown === [] ? "" : ": " .
 check(JavaBlockTranslator::translate("minecraft:planks", ["variant" => "birch"])->getTypeId() === VanillaBlocks::BIRCH_PLANKS()->getTypeId()
 	&& JavaBlockTranslator::translate("minecraft:stripped_oak_log", ["axis" => "x"])->isStripped(), "legacy and stripped names");
 
+echo "-- Mirroring\n";
+$stair = VanillaBlocks::OAK_STAIRS()->setFacing(Facing::EAST)->setShape(pocketmine\block\utils\StairShape::INNER_LEFT);
+$flipped = BlockRotator::mirror($stair, true);
+check($flipped->getFacing() === Facing::WEST && $flipped->getShape() === pocketmine\block\utils\StairShape::INNER_RIGHT,
+	"stairs turn round and swap sides");
+check(BlockRotator::mirror($stair, false)->getFacing() === Facing::EAST, "the other mirror keeps east");
+check(BlockRotator::mirror(VanillaBlocks::OAK_DOOR(), true)->isHingeRight(), "door hinges swap");
+
 echo "-- Planning\n";
 StructureLibrary::setDirectory($directory);
 $generator = new CubiomesWorldGenerator(12345, "");
@@ -196,6 +204,61 @@ foreach(["village", "pillager_outpost", "igloo", "shipwreck", "ocean_ruin", "rui
 	check($sizes !== [] && max($sizes) > 0 && $reach <= $limit,
 		sprintf("%-16s pieces %s, reach %d <= %d, %.0f ms", $type, implode(",", $sizes), $reach, $limit, $ms));
 }
+//mansions are rare: look further
+$mansions = [];
+for($cx = -1200; $cx <= 1200 && count($mansions) < 4; $cx += 10){
+	for($cz = -1200; $cz <= 1200 && count($mansions) < 4; $cz += 10){
+		foreach($native->getStructuresForChunk($cx, $cz) as $s){
+			if($s["type"] === "mansion" && $planner->plan($s) !== []){
+				$mansions["{$s["x"]}:{$s["z"]}"] = $s;
+			}
+		}
+	}
+}
+$sizes = [];
+$reach = $chests = 0;
+foreach($mansions as $s){
+	$pieces = $planner->plan($s);
+	$sizes[] = count($pieces);
+	foreach($pieces as $p){
+		$chests += count(array_filter($p->template->tileBlocks, static fn($b) => $b instanceof pocketmine\block\Chest));
+		$reach = max($reach, abs($p->x - $s["x"] - 8), abs($p->x + $p->template->sizeX - $s["x"] - 8),
+			abs($p->z - $s["z"] - 8), abs($p->z + $p->template->sizeZ - $s["z"] - 8));
+	}
+}
+check($sizes !== [] && min($sizes) > 100 && $reach <= 96,
+	sprintf("%-16s pieces %s, reach %d <= 96", "mansion", implode(",", $sizes), $reach));
+check($chests > 0, "mansion rooms have chests");
+
+//the floor has no gaps, whichever way the mansion is turned
+$holes = 0;
+for($layout = 0; $layout < 200; ++$layout){
+	$floor = [];
+	foreach(CubiomesGen\structure\MansionLayout::generate(new pocketmine\utils\Random($layout), $layout & 3) as [$name, $px, $py, $pz, $turns, $mirror]){
+		$t = $library->template("mansion/$name");
+		[$fx, $fz] = [$t->sizeX - 1, $t->sizeZ - 1];
+		if($mirror !== null){
+			$t = $t->mirrored($mirror);
+			$mirror ? $fx = -$fx : $fz = -$fz;
+		}
+		[$fx, $fz] = match($turns){ 0 => [$fx, $fz], 1 => [-$fz, $fx], 2 => [-$fx, -$fz], default => [$fz, -$fx] };
+		$t = $t->rotated($turns);
+		foreach($t->blocks as $index => $id){
+			[$x, $y, $z] = $t->position($index);
+			if($py + $y === 0){
+				$floor[$px + min(0, $fx) + $x][$pz + min(0, $fz) + $z] = true;
+			}
+		}
+	}
+	foreach($floor as $x => $column){
+		foreach($column as $z => $_){
+			$holes += !isset($column[$z + 1]) && isset($column[$z + 2]) ? 1 : 0;
+			$holes += !isset($floor[$x + 1][$z]) && isset($floor[$x + 2][$z]) ? 1 : 0;
+		}
+	}
+}
+check($holes === 0, "no one-block gaps in mansion floors ($holes)");
+
 $village = array_values($found["village"])[0];
 $again = new CubiomesGen\structure\StructurePlanner($library, $native, 12345);
 $key = fn(array $pieces) => array_map(fn($p) => [$p->x, $p->y, $p->z, $p->template->sizeX, $p->template->sizeY, $p->flags], $pieces);
@@ -235,5 +298,13 @@ $forward = populate($coords);
 check($forward === populate(array_reverse($coords)), "a village is identical whatever order its chunks are populated in");
 $generator = new CubiomesWorldGenerator(12345, "");
 check($generator->structurePieces($village["x"] >> 4, $village["z"] >> 4) !== [], "the village has pieces in its start chunk");
+$mansion = array_values($mansions)[0];
+$coords = [];
+for($x = -5; $x <= 5; ++$x){
+	for($z = -5; $z <= 5; ++$z){
+		$coords[] = [($mansion["x"] >> 4) + $x, ($mansion["z"] >> 4) + $z];
+	}
+}
+check(populate($coords) === populate(array_reverse($coords)), "a mansion is identical whatever order its chunks are populated in");
 
 finish();

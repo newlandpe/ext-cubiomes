@@ -6,6 +6,7 @@ namespace CubiomesGen\structure;
 
 use pocketmine\block\Block;
 use pocketmine\block\RuntimeBlockStateRegistry;
+use pocketmine\block\VanillaBlocks;
 use pocketmine\math\Facing;
 use pocketmine\nbt\BigEndianNbtSerializer;
 use pocketmine\nbt\LittleEndianNbtSerializer;
@@ -201,6 +202,8 @@ final class TemplateLoader{
 		if(!$paletteTag instanceof ListTag){
 			throw new TemplateException("Missing palette");
 		}
+		//before the 1.13 flattening "stone_stairs" meant the cobblestone ones
+		$legacy = $root->getInt("DataVersion", 0) < 1451;
 		$palette = [];
 		foreach($paletteTag as $entry){
 			if(!$entry instanceof CompoundTag){
@@ -213,7 +216,8 @@ final class TemplateLoader{
 				}
 			}
 			$name = $entry->getString("Name");
-			$palette[] = [$name, $properties, $name === "minecraft:jigsaw" ? null : JavaBlockTranslator::translate($name, $properties)];
+			$palette[] = [$name, $properties, $name === "minecraft:jigsaw" ? null : JavaBlockTranslator::translate(
+				$legacy && $name === "minecraft:stone_stairs" ? "minecraft:cobblestone_stairs" : $name, $properties)];
 		}
 
 		$blocks = $tiles = $jigsaws = [];
@@ -246,6 +250,17 @@ final class TemplateLoader{
 					$nbt->getString("target", $old), $nbt->getString("pool", $nbt->getString("target_pool", "")));
 				$final = JavaBlockTranslator::fromString($nbt->getString("final_state", "minecraft:air"));
 				$block = $final;
+			}
+			//mansion rooms mark their chests with data structure blocks
+			if($name === "minecraft:structure_block"){
+				$marker = $entry->getCompoundTag("nbt")?->getString("metadata", "") ?? "";
+				$chest = match($marker){
+					"ChestNorth" => Facing::NORTH, "ChestSouth" => Facing::SOUTH,
+					"ChestWest" => Facing::WEST, "ChestEast" => Facing::EAST, default => null,
+				};
+				if($chest !== null){
+					$block = VanillaBlocks::CHEST()->setFacing($chest);
+				}
 			}
 			if($block === null){
 				continue;

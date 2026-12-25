@@ -19,10 +19,6 @@ Release archives of `pmmp/PHP-Binaries` (php-build-524) do not include `include/
 
 In the server's `php.ini`: `extension=cubiomes`.
 
-## Release binaries
-
-Pushing a `v*` tag builds and attaches Linux x86_64 ZTS binaries for PHP 8.3, 8.4, and 8.5 to a GitHub Release. Install the binary matching the PHP minor version used by PocketMine-MP. The server must also load a compatible `ext-chunkutils2` before `ext-cubiomes`.
-
 ## PocketMine-MP plugin
 
 Plugin source and integration tests are maintained in [CubiomesGenerator](https://github.com/newlandpe/CubiomesGenerator).

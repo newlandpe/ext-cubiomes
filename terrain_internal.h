@@ -4,8 +4,6 @@
 #ifndef CUBIOMES_TERRAIN_INTERNAL_H
 #define CUBIOMES_TERRAIN_INTERNAL_H
 
-#include <math.h>
-
 #include "terrain_gen.h"
 
 #define CB_BEDROCK_TOP (-60)
@@ -13,19 +11,26 @@
 /* features rooted this many blocks outside a chunk may still reach into it */
 #define CB_FEATURE_MARGIN 7
 
-/* quart lattice around a chunk: cells -2..5 are needed to cover the margin,
- * plus one more point for interpolation */
+/* quart lattice around a chunk: cells -2..6 cover the margin and interpolation */
 #define CB_LATTICE_PAD 2
 #define CB_LATTICE     9
 
-typedef struct {
-    double c, e, w, base;
-} Climate;
+#define CB_CELL_W      4
+#define CB_CELL_H      8
+/* cellY = 0..40 covers Y = -64..256. Above Y = 256, slideOverworld forces
+ * finalDensity < 0, so Y = 256..319 is always air in 1.18+ Overworld. */
+#define CB_NOISE_YMAX  40
+#define CB_NOISE_NY    (CB_NOISE_YMAX + 1)
+#define CB_AREA_SPAN   (16 + 2 * CB_FEATURE_MARGIN)
 
 typedef struct {
     int bx, bz;                             /* block origin of the chunk */
-    Climate q[CB_LATTICE][CB_LATTICE];
+    int qx0, qz0;                           /* cell origin (bx >> 2, bz >> 2) */
     int biome[CB_LATTICE][CB_LATTICE];      /* surface biome per quart cell */
+    uint8_t has_col[CB_LATTICE][CB_LATTICE];
+    double noise_col[CB_LATTICE][CB_LATTICE][CB_NOISE_NY];
+    uint8_t has_h[CB_AREA_SPAN][CB_AREA_SPAN];
+    int16_t height[CB_AREA_SPAN][CB_AREA_SPAN];
 } CbArea;
 
 typedef struct {
@@ -56,50 +61,19 @@ static inline uint64_t pos_hash(uint64_t seed, int x, int y, int z)
     return cb_mix(h);
 }
 
-/* (x, z) are relative to the lattice origin of the array q */
-static inline Climate cb_climate_lerp(const Climate *q, int stride, int x, int z)
-{
-    const int ix = x >> 2, iz = z >> 2;
-    const double fx = (x & 3) / 4.0, fz = (z & 3) / 4.0;
-    Climate r;
-#define BILERP(f) lerpd(fx, lerpd(fz, q[ix * stride + iz].f, q[ix * stride + iz + 1].f), \
-                            lerpd(fz, q[(ix + 1) * stride + iz].f, q[(ix + 1) * stride + iz + 1].f))
-    r.c = BILERP(c);
-    r.e = BILERP(e);
-    r.w = BILERP(w);
-    r.base = BILERP(base);
-#undef BILERP
-    return r;
-}
-
-double cb_column_height(const TerrainGen *tg, const Climate *cl, int x, int z);
 CbSurface cb_surface_for(int biome);
-int cb_is_carved(const TerrainGen *tg, int x, int y, int z, int height, int near_water);
 
 /* The cb_area_* functions take chunk-relative block coordinates within
  * [-CB_FEATURE_MARGIN, 15 + CB_FEATURE_MARGIN]. */
-static inline int cb_area_height(const TerrainGen *tg, const CbArea *a, int x, int z)
-{
-    const Climate cl = cb_climate_lerp(&a->q[0][0], CB_LATTICE,
-                                       x + CB_LATTICE_PAD * 4, z + CB_LATTICE_PAD * 4);
-    return (int) floor(cb_column_height(tg, &cl, a->bx + x, a->bz + z));
-}
+int cb_area_height(const TerrainGen *tg, CbArea *a, int x, int z);
 
 static inline int cb_area_biome(const CbArea *a, int x, int z)
 {
     return a->biome[(x >> 2) + CB_LATTICE_PAD][(z >> 2) + CB_LATTICE_PAD];
 }
 
-static inline int cb_area_near_water(const CbArea *a, int x, int z, int height)
-{
-    const int i = (x >> 2) + CB_LATTICE_PAD, k = (z >> 2) + CB_LATTICE_PAD;
-    return height < 68
-        || fmin(fmin(a->q[i][k].base, a->q[i + 1][k].base),
-                fmin(a->q[i][k + 1].base, a->q[i + 1][k + 1].base)) < 68.0;
-}
-
 void cb_place_ores(const TerrainGen *tg, TerrainChunk *out, const CbArea *area);
-void cb_place_trees(const TerrainGen *tg, TerrainChunk *out, const CbArea *area);
-void cb_place_plants(const TerrainGen *tg, TerrainChunk *out, const CbArea *area);
+void cb_place_trees(const TerrainGen *tg, TerrainChunk *out, CbArea *area);
+void cb_place_plants(const TerrainGen *tg, TerrainChunk *out, CbArea *area);
 
 #endif

@@ -33,7 +33,7 @@ int cb_find_structures(const TerrainGen *tg, int chunk_x, int chunk_z,
 {
     /* cubiomes does not take a const Generator, but for 1.18+ overworld
      * queries it only reads it; every PHP object owns its own anyway */
-    Generator *g = (Generator *) &tg->gen;
+    Generator *g = (Generator *) &tg->tn.g;
     const int cx = chunk_x * 16 + 8, cz = chunk_z * 16 + 8;
     int count = 0;
 

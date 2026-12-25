@@ -7,7 +7,7 @@
 
 #include <stdint.h>
 
-#include "cubiomes/generator.h"
+#include "cubiomes/terrainnoise.h"
 
 #define CB_MIN_Y       (-64)
 #define CB_HEIGHT      384
@@ -45,11 +45,8 @@ typedef enum {
 #define CB_COLUMN_INDEX(x, z) ((((x) << 4) | (z)) * CB_HEIGHT)
 
 typedef struct {
-    Generator gen;          /* self-referential: never memcpy this struct */
+    TerrainNoise tn;        /* embeds Generator g; self-referential: never memcpy */
     uint64_t seed;
-
-    OctaveNoise hill, ridge, cheese, spag_a, spag_b;
-    PerlinNoise hill_oct[4], ridge_oct[3], cheese_oct[2], spag_a_oct[2], spag_b_oct[2];
 } TerrainGen;
 
 /* Per-chunk scratch and output buffers. */

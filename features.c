@@ -424,7 +424,7 @@ static int clearance(int kind)
     }
 }
 
-void cb_place_trees(const TerrainGen *tg, TerrainChunk *out, const CbArea *area)
+void cb_place_trees(const TerrainGen *tg, TerrainChunk *out, CbArea *area)
 {
     CbStructure near[CB_MAX_STRUCTURES];
     int near_count = -1;    /* looked up once the first tree needs it */
@@ -454,9 +454,7 @@ void cb_place_trees(const TerrainGen *tg, TerrainChunk *out, const CbArea *area)
             const int soil = s.top == CB_GRASS || s.top == CB_PODZOL || s.top == CB_MUD
                           || s.top == CB_MYCELIUM
                           || (tree == SPRUCE && s.top == CB_SNOW_BLOCK);
-            if (h < min_h || !soil
-                || cb_is_carved(tg, area->bx + x, h, area->bz + z, h,
-                                cb_area_near_water(area, x, z, h))) {
+            if (h < min_h || !soil) {
                 continue;
             }
 
@@ -512,7 +510,7 @@ static Flora flora_for(int biome)
     return f;
 }
 
-static int water_beside(const TerrainGen *tg, const CbArea *area, int x, int z)
+static int water_beside(const TerrainGen *tg, CbArea *area, int x, int z)
 {
     /* any lower neighbour is flooded up to sea level */
     return cb_area_height(tg, area, x - 1, z) < CB_SEA_LEVEL
@@ -521,7 +519,7 @@ static int water_beside(const TerrainGen *tg, const CbArea *area, int x, int z)
         || cb_area_height(tg, area, x, z + 1) < CB_SEA_LEVEL;
 }
 
-void cb_place_plants(const TerrainGen *tg, TerrainChunk *out, const CbArea *area)
+void cb_place_plants(const TerrainGen *tg, TerrainChunk *out, CbArea *area)
 {
     for (int x = 0; x < 16; x++) {
         for (int z = 0; z < 16; z++) {

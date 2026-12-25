@@ -97,6 +97,12 @@ final class WorldGenerator{
 	public function getStrongholds(int $limit = 128) : array{
 	}
 
+	/**
+	 * @return list<array{item: string, count: int, enchantments: list<array{id: string, level: int}>}>
+	 */
+	public static function generateLoot(string $lootTable, int $lootSeed, int $mcVersion = self::MC_1_21) : array{
+	}
+
 	public static function javaToBedrockBiome(int $javaBiomeId) : int{
 	}
 }

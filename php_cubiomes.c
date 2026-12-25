@@ -20,6 +20,7 @@
 #include "chunk_packer.h"
 #include "biome_map.h"
 #include "structures.h"
+#include "loot_gen.h"
 
 /* generous bound: PocketMine worlds end far before this, and it keeps every
  * block coordinate inside int range */
@@ -511,6 +512,57 @@ PHP_METHOD(Cubiomes_WorldGenerator, getStrongholds)
     }
 }
 
+PHP_METHOD(Cubiomes_WorldGenerator, generateLoot)
+{
+    zend_string *table;
+    zend_long loot_seed, mc = MC_1_21;
+
+    ZEND_PARSE_PARAMETERS_START(2, 3)
+        Z_PARAM_STR(table)
+        Z_PARAM_LONG(loot_seed)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_LONG(mc)
+    ZEND_PARSE_PARAMETERS_END();
+
+    if (mc < MC_1_13 || mc > MC_NEWEST) {
+        zend_argument_value_error(3, "must be between MC_1_13 (%d) and MC_NEWEST (%d)",
+                                  (int) MC_1_13, (int) MC_NEWEST);
+        RETURN_THROWS();
+    }
+
+    const LootTableContext *ctx = NULL;
+    LootTableState state;
+    if (!cb_generate_loot(ZSTR_VAL(table), (uint64_t) loot_seed, (int) mc, &ctx, &state)) {
+        zend_argument_value_error(1, "unsupported loot table \"%s\" for version %d",
+                                  ZSTR_VAL(table), (int) mc);
+        RETURN_THROWS();
+    }
+
+    array_init_size(return_value, state.generated_item_count);
+    for (int i = 0; i < state.generated_item_count; i++) {
+        const ItemStack *item = &state.generated_items[i];
+        const char *item_name = get_item_name(ctx, item->item);
+        if (!item_name) {
+            continue;
+        }
+        zval stack, enchs;
+        array_init_size(&stack, 3);
+        add_assoc_string(&stack, "item", item_name);
+        add_assoc_long(&stack, "count", item->count);
+
+        array_init_size(&enchs, item->enchantment_count);
+        for (int e = 0; e < item->enchantment_count; e++) {
+            zval ee;
+            array_init_size(&ee, 2);
+            add_assoc_string(&ee, "id", cb_enchantment_name(item->enchantments[e].enchantment));
+            add_assoc_long(&ee, "level", item->enchantments[e].level);
+            add_next_index_zval(&enchs, &ee);
+        }
+        add_assoc_zval(&stack, "enchantments", &enchs);
+        add_next_index_zval(return_value, &stack);
+    }
+}
+
 PHP_METHOD(Cubiomes_WorldGenerator, javaToBedrockBiome)
 {
     zend_long id;
@@ -579,6 +631,12 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getStrongholds, 0, 0, IS_ARRAY, 
     ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, limit, IS_LONG, 0, "128")
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_generateLoot, 0, 2, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, lootTable, IS_STRING, 0)
+    ZEND_ARG_TYPE_INFO(0, lootSeed, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, mcVersion, IS_LONG, 0, "Cubiomes\\MC_1_21")
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_javaToBedrockBiome, 0, 1, IS_LONG, 0)
     ZEND_ARG_TYPE_INFO(0, javaBiomeId, IS_LONG, 0)
 ZEND_END_ARG_INFO()
@@ -595,6 +653,7 @@ static const zend_function_entry cb_methods[] = {
     PHP_ME(Cubiomes_WorldGenerator, getStructureVariant, arginfo_getStructureVariant, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, getStructurePieces, arginfo_getStructurePieces, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, getStrongholds, arginfo_getStrongholds, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, generateLoot, arginfo_generateLoot, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(Cubiomes_WorldGenerator, javaToBedrockBiome, arginfo_javaToBedrockBiome, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_FE_END
 };
@@ -629,6 +688,7 @@ static PHP_MINIT_FUNCTION(cubiomes)
         zend_declare_class_constant_long(cb_ce, versions[i].name,
                                          strlen(versions[i].name), versions[i].value);
     }
+    cb_loot_minit();
     return SUCCESS;
 }
 

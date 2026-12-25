@@ -64,6 +64,7 @@ static const CbOreEntry CB_OVERWORLD_ORES[] = {
     {UpperAndesiteOre,  CB_ANDESITE,    0, CB_ORE_ANY},
     {LowerAndesiteOre,  CB_ANDESITE,    0, CB_ORE_ANY},
     {TuffOre,           CB_TUFF,        0, CB_ORE_ANY},
+    {DeepslateOre,      CB_DEEPSLATE,   0, CB_ORE_ANY},
     {ClayOre,           CB_CLAY,        0, CB_ORE_LUSH},
     /* ores */
     {CoalOre,           CB_COAL_ORE,    1, CB_ORE_ANY},
@@ -87,6 +88,7 @@ static const CbOreEntry CB_OVERWORLD_ORES[] = {
     {CopperOre,         CB_COPPER_ORE,  1, CB_ORE_ANY},
     {LargeCopperOre,    CB_COPPER_ORE,  1, CB_ORE_DRIPSTONE},
     {EmeraldOre,        CB_EMERALD_ORE, 1, CB_ORE_MOUNTAIN},
+    {InfestedOre,       CB_INFESTED_STONE, 0, CB_ORE_MOUNTAIN},
 };
 
 static inline int is_base_stone(uint8_t b)

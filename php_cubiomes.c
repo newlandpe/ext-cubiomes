@@ -31,7 +31,7 @@ static const char *const CB_BLOCK_KEYS[CB_BLOCK_COUNT] = {
     "air", "stone", "deepslate", "bedrock", "water", "grass", "dirt", "sand",
     "gravel", "snow", "snow_block", "ice", "packed_ice", "lava", "sandstone",
     "red_sand", "terracotta", "orange_terracotta", "mycelium", "podzol", "mud",
-    "calcite", "granite", "diorite", "andesite", "tuff", "clay",
+    "calcite", "granite", "diorite", "andesite", "tuff", "clay", "infested_stone",
     "coal_ore", "deepslate_coal_ore", "iron_ore", "deepslate_iron_ore",
     "gold_ore", "deepslate_gold_ore", "diamond_ore", "deepslate_diamond_ore",
     "redstone_ore", "deepslate_redstone_ore", "lapis_ore", "deepslate_lapis_ore",
@@ -57,7 +57,7 @@ static const uint8_t CB_FALLBACK[CB_BLOCK_COUNT] = {
     [CB_MUD] = CB_DIRT,               [CB_CALCITE] = CB_STONE,
     [CB_GRANITE] = CB_STONE,          [CB_DIORITE] = CB_STONE,
     [CB_ANDESITE] = CB_STONE,         [CB_TUFF] = CB_DEEPSLATE,
-    [CB_CLAY] = CB_DIRT,
+    [CB_CLAY] = CB_DIRT,              [CB_INFESTED_STONE] = CB_STONE,
 #define ORE(name) [CB_##name##_ORE] = CB_STONE, [CB_DEEPSLATE_##name##_ORE] = CB_DEEPSLATE
     ORE(COAL), ORE(IRON), ORE(GOLD), ORE(DIAMOND), ORE(REDSTONE), ORE(LAPIS),
     ORE(COPPER), ORE(EMERALD),
@@ -161,15 +161,16 @@ static zend_result cb_read_block_map(HashTable *map, uint32_t *ids)
 
 PHP_METHOD(Cubiomes_WorldGenerator, __construct)
 {
-    zend_long seed, mc = MC_1_21, dim = DIM_OVERWORLD;
+    zend_long seed, mc = MC_1_21, dim = DIM_OVERWORLD, flags = 0;
     HashTable *map;
 
-    ZEND_PARSE_PARAMETERS_START(2, 4)
+    ZEND_PARSE_PARAMETERS_START(2, 5)
         Z_PARAM_LONG(seed)
         Z_PARAM_ARRAY_HT(map)
         Z_PARAM_OPTIONAL
         Z_PARAM_LONG(mc)
         Z_PARAM_LONG(dim)
+        Z_PARAM_LONG(flags)
     ZEND_PARSE_PARAMETERS_END();
 
     cb_object *self = cb_from_obj(Z_OBJ_P(ZEND_THIS));
@@ -187,6 +188,10 @@ PHP_METHOD(Cubiomes_WorldGenerator, __construct)
                                   (int) DIM_NETHER, (int) DIM_OVERWORLD, (int) DIM_END);
         RETURN_THROWS();
     }
+    if ((flags & ~(LARGE_BIOMES | FORCE_OCEAN_VARIANTS)) != 0) {
+        zend_argument_value_error(5, "contains unsupported generator flags");
+        RETURN_THROWS();
+    }
     if (cb_read_block_map(map, self->state_ids) == FAILURE) {
         RETURN_THROWS();
     }
@@ -194,7 +199,7 @@ PHP_METHOD(Cubiomes_WorldGenerator, __construct)
     self->chunk = emalloc(sizeof(TerrainChunk));
     self->terrain = emalloc(sizeof(TerrainGen));
     memset(self->terrain, 0, sizeof(TerrainGen));
-    terrain_init(self->terrain, (uint64_t) seed, (int) mc, (int) dim);
+    terrain_init(self->terrain, (uint64_t) seed, (int) mc, (int) dim, (int) flags);
 }
 
 PHP_METHOD(Cubiomes_WorldGenerator, generateChunk)
@@ -594,6 +599,7 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_construct, 0, 0, 2)
     ZEND_ARG_TYPE_INFO(0, blockStateMap, IS_ARRAY, 0)
     ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, mcVersion, IS_LONG, 0, "Cubiomes\\MC_1_21")
     ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, dimension, IS_LONG, 0, "Cubiomes\\DIM_OVERWORLD")
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, flags, IS_LONG, 0, "0")
 ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_generateChunk, 0, 2, IS_ARRAY, 0)
@@ -686,6 +692,7 @@ static PHP_MINIT_FUNCTION(cubiomes)
         {"MC_26_1", MC_26_1}, {"MC_26_2", MC_26_2}, {"MC_26_3", MC_26_3},
         {"MC_26_4", MC_26_4}, {"MC_NEWEST", MC_NEWEST},
         {"DIM_NETHER", DIM_NETHER}, {"DIM_OVERWORLD", DIM_OVERWORLD}, {"DIM_END", DIM_END},
+        {"LARGE_BIOMES", LARGE_BIOMES}, {"FORCE_OCEAN_VARIANTS", FORCE_OCEAN_VARIANTS},
     };
     zend_class_entry ce;
 

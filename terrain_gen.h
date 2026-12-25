@@ -26,7 +26,7 @@ typedef enum {
     /* optional from here on */
     CB_SNOW_BLOCK, CB_ICE, CB_PACKED_ICE, CB_LAVA, CB_SANDSTONE, CB_RED_SAND,
     CB_TERRACOTTA, CB_ORANGE_TERRACOTTA, CB_MYCELIUM, CB_PODZOL, CB_MUD,
-    CB_CALCITE, CB_GRANITE, CB_DIORITE, CB_ANDESITE, CB_TUFF, CB_CLAY,
+    CB_CALCITE, CB_GRANITE, CB_DIORITE, CB_ANDESITE, CB_TUFF, CB_CLAY, CB_INFESTED_STONE,
     /* ores: every stone variant is directly followed by its deepslate one */
     CB_COAL_ORE, CB_DEEPSLATE_COAL_ORE, CB_IRON_ORE, CB_DEEPSLATE_IRON_ORE,
     CB_GOLD_ORE, CB_DEEPSLATE_GOLD_ORE, CB_DIAMOND_ORE, CB_DEEPSLATE_DIAMOND_ORE,
@@ -55,10 +55,13 @@ typedef struct {
     TerrainNoise tn;        /* embeds Generator g; self-referential: never memcpy */
     uint64_t seed;
     int dim;
+    int flags;
     int min_y, height, min_suby, subchunks;
     CaveCarverConfig cave_cfg, extra_cave_cfg, nether_cave_cfg;
-    CanyonCarverConfig canyon_cfg;
+    CaveCarverConfig ocean_cave_cfg, underwater_cave_cfg;
+    CanyonCarverConfig canyon_cfg, underwater_canyon_cfg;
     int has_cave, has_extra_cave, has_nether_cave, has_canyon;
+    int has_ocean_cave, has_underwater_cave, has_underwater_canyon;
 } TerrainGen;
 
 /* Per-chunk scratch and output buffers. */
@@ -70,7 +73,7 @@ typedef struct {
     int min_y, height, min_suby, subchunks;
 } TerrainChunk;
 
-void terrain_init(TerrainGen *tg, uint64_t seed, int mc, int dim);
+void terrain_init(TerrainGen *tg, uint64_t seed, int mc, int dim, int flags);
 void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int chunk_z);
 int terrain_surface_height(const TerrainGen *tg, int x, int z);
 int terrain_java_biome(const TerrainGen *tg, int x, int y, int z);

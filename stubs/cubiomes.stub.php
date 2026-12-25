@@ -37,6 +37,9 @@ const DIM_NETHER = -1;
 const DIM_OVERWORLD = 0;
 const DIM_END = 1;
 
+const LARGE_BIOMES = 1;
+const FORCE_OCEAN_VARIANTS = 4;
+
 /** Native Cubiomes world generator. Requires ext-cubiomes at runtime. */
 final class WorldGenerator{
 	public const MC_1_13 = 16;
@@ -67,8 +70,11 @@ final class WorldGenerator{
 	public const DIM_OVERWORLD = 0;
 	public const DIM_END = 1;
 
+	public const LARGE_BIOMES = 1;
+	public const FORCE_OCEAN_VARIANTS = 4;
+
 	/** @param array<string, int> $blockStateMap */
-	public function __construct(int $seed, array $blockStateMap, int $mcVersion = self::MC_1_21, int $dimension = self::DIM_OVERWORLD){
+	public function __construct(int $seed, array $blockStateMap, int $mcVersion = self::MC_1_21, int $dimension = self::DIM_OVERWORLD, int $flags = 0){
 	}
 
 	/**

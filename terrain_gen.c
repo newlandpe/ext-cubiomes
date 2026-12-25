@@ -21,11 +21,12 @@
 
 /* ---- setup -------------------------------------------------------------- */
 
-void terrain_init(TerrainGen *tg, uint64_t seed, int mc, int dim)
+void terrain_init(TerrainGen *tg, uint64_t seed, int mc, int dim, int flags)
 {
     memset(tg, 0, sizeof(*tg));
     tg->seed = seed;
     tg->dim = dim;
+    tg->flags = flags;
 
     if (dim == DIM_OVERWORLD) {
         if (mc >= MC_1_18) {
@@ -46,13 +47,18 @@ void terrain_init(TerrainGen *tg, uint64_t seed, int mc, int dim)
         tg->subchunks = 8;
     }
 
-    setupTerrainNoise(&tg->tn, mc, 0);
+    setupTerrainNoise(&tg->tn, mc, flags);
     initTerrainNoise(&tg->tn, seed, dim);
 
     if (dim == DIM_OVERWORLD) {
         tg->has_cave = getCaveCarverConfig(CAVE_CARVER, mc, -1, &tg->cave_cfg);
         tg->has_extra_cave = getCaveCarverConfig(CAVE_EXTRA_UNDERGROUND_CARVER, mc, -1, &tg->extra_cave_cfg);
         tg->has_canyon = getCanyonCarverConfig(CANYON_CARVER, mc, &tg->canyon_cfg);
+        if (mc < MC_1_18) {
+            tg->has_ocean_cave = getCaveCarverConfig(OCEAN_CAVE_CARVER, mc, -1, &tg->ocean_cave_cfg);
+            tg->has_underwater_cave = getCaveCarverConfig(UNDERWATER_CAVE_CARVER, mc, -1, &tg->underwater_cave_cfg);
+            tg->has_underwater_canyon = getCanyonCarverConfig(UNDERWATER_CANYON_CARVER, mc, &tg->underwater_canyon_cfg);
+        }
     } else if (dim == DIM_NETHER) {
         tg->has_nether_cave = getCaveCarverConfig(NETHER_CAVE_CARVER, mc, -1, &tg->nether_cave_cfg);
     }
@@ -442,7 +448,9 @@ static int touches_water(const TerrainGen *tg, CbArea *area, int lx, int y, int 
 static void apply_carvers(const TerrainGen *tg, TerrainChunk *out, CbArea *area,
                           const int heights[16][16], int chunk_x, int chunk_z)
 {
-    if (!tg->has_cave && !tg->has_extra_cave && !tg->has_canyon) {
+    const int has_uw = tg->tn.g.mc < MC_1_18
+        && (tg->has_ocean_cave || tg->has_underwater_cave || tg->has_underwater_canyon);
+    if (!tg->has_cave && !tg->has_extra_cave && !tg->has_canyon && !has_uw) {
         return;
     }
     const int bx = chunk_x * 16, bz = chunk_z * 16;
@@ -487,6 +495,56 @@ static void apply_carvers(const TerrainGen *tg, TerrainChunk *out, CbArea *area,
     }
 
     freePos3List(&carved);
+
+    if (has_uw) {
+        int biomes16[17][17];
+        Generator *g = (Generator *) &tg->tn.g;
+        Layer *saved_entry = g->entry;
+        Range r = {16, chunk_x - 8, chunk_z - 8, 17, 17, 0, 1};
+        int *cache = allocCache(g, r);
+        genBiomes(g, cache, r);
+        for (int z = 0; z < 17; z++) {
+            for (int x = 0; x < 17; x++) {
+                biomes16[z][x] = cache[z * 17 + x];
+            }
+        }
+        free(cache);
+        g->entry = saved_entry;
+
+        Pos3List uw_carved;
+        createPos3List(&uw_carved, 512);
+        if (tg->has_ocean_cave) {
+            carveCave(tg->seed, tg->tn.g.mc, chunk_x, chunk_z,
+                      &tg->ocean_cave_cfg, OCEAN_CAVE_CARVER, biomes16, &uw_carved);
+        }
+        if (tg->has_underwater_cave) {
+            carveCave(tg->seed, tg->tn.g.mc, chunk_x, chunk_z,
+                      &tg->underwater_cave_cfg, UNDERWATER_CAVE_CARVER, biomes16, &uw_carved);
+        }
+        if (tg->has_underwater_canyon) {
+            carveCanyon(tg->seed, tg->tn.g.mc, chunk_x, chunk_z,
+                        &tg->underwater_canyon_cfg, UNDERWATER_CANYON_CARVER, biomes16, &uw_carved);
+        }
+
+        for (int i = 0; i < uw_carved.size; i++) {
+            const Pos3 p = uw_carved.pos3s[i];
+            const int lx = p.x - bx;
+            const int lz = p.z - bz;
+            if (lx < 0 || lx >= 16 || lz < 0 || lz >= 16
+                || p.y <= bedrock_top || p.y >= min_y + tg->height) {
+                continue;
+            }
+            if (p.y >= heights[lx][lz]) {
+                continue;
+            }
+            uint8_t *b = &out->blocks[CB_COLUMN_INDEX(lx, lz) + p.y - min_y];
+            if (*b == CB_AIR || *b == CB_LAVA || *b == CB_WATER || *b == CB_ICE || *b == CB_BEDROCK) {
+                continue;
+            }
+            *b = p.y <= lava_level ? CB_LAVA : (p.y <= CB_SEA_LEVEL ? CB_WATER : CB_AIR);
+        }
+        freePos3List(&uw_carved);
+    }
 }
 
 /* ---- biome grid helper -------------------------------------------------- */

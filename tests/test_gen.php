@@ -214,4 +214,21 @@ $legacy = new WorldGenerator(12345, $map, Cubiomes\MC_1_16, Cubiomes\DIM_OVERWOR
 check(array_keys($lb) === range(0, 15) && array_keys($lbi) === range(0, 15), "1.16 Overworld subchunks keyed 0..15");
 check($lb[0]->get(0, 0, 0) === $map["bedrock"], "1.16 Overworld bedrock floor at y=0");
 
+echo "-- Flags and 1.17 underwater carvers/ores\n";
+throws(ValueError::class, fn() => new WorldGenerator(1, $map, Cubiomes\MC_1_21, Cubiomes\DIM_OVERWORLD, 0x10), "unknown flag rejected");
+$normal = new WorldGenerator(12345, $map, Cubiomes\MC_1_21, Cubiomes\DIM_OVERWORLD, 0);
+$large = new WorldGenerator(12345, $map, Cubiomes\MC_1_21, Cubiomes\DIM_OVERWORLD, Cubiomes\LARGE_BIOMES);
+$diffLarge = 0;
+for($x = 0; $x < 2000; $x += 200){
+	if($normal->getJavaBiomeAt($x, 64, $x) !== $large->getJavaBiomeAt($x, 64, $x)){
+		++$diffLarge;
+	}
+}
+check($diffLarge > 0, "LARGE_BIOMES changes biome layout ($diffLarge diffs)");
+$oceanVar = new WorldGenerator(12345, $map, Cubiomes\MC_1_16, Cubiomes\DIM_OVERWORLD, Cubiomes\FORCE_OCEAN_VARIANTS);
+check(is_array($oceanVar->generateChunk(0, 0)), "FORCE_OCEAN_VARIANTS accepted on 1.16");
+$mc117 = new WorldGenerator(12345, $map, Cubiomes\MC_1_17, Cubiomes\DIM_OVERWORLD);
+[$b117, ] = $mc117->generateChunk(0, 0);
+check(array_keys($b117) === range(0, 15), "1.17 Overworld with underwater carvers and DeepslateOre generates");
+
 finish();

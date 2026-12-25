@@ -33,8 +33,8 @@ final class WorldGenerator{
 
 	/**
 	 * @return array{
-	 *     array<int, \\pocketmine\\world\\format\\PalettedBlockArray>,
-	 *     array<int, \\pocketmine\\world\\format\\PalettedBlockArray>
+	 *     array<int, \pocketmine\world\format\PalettedBlockArray>,
+	 *     array<int, \pocketmine\world\format\PalettedBlockArray>
 	 * }
 	 */
 	public function generateChunk(int $chunkX, int $chunkZ) : array{

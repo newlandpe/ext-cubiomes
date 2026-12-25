@@ -7,11 +7,16 @@ namespace CubiomesGen\structure;
 use Cubiomes\WorldGenerator;
 use pocketmine\block\Block;
 use pocketmine\block\BlockTypeIds;
+use pocketmine\block\Coral;
+use pocketmine\block\FloorCoralFan;
 use pocketmine\block\Leaves;
 use pocketmine\block\Liquid;
 use pocketmine\block\RuntimeBlockStateRegistry;
+use pocketmine\block\SeaPickle;
 use pocketmine\block\VanillaBlocks;
 use pocketmine\world\format\Chunk;
+use pocketmine\world\format\PalettedBlockArray;
+use pocketmine\world\format\SubChunk;
 use function max;
 use function min;
 
@@ -43,6 +48,7 @@ final class StructurePlacer{
 		}
 		$water = VanillaBlocks::WATER()->getStateId();
 		$planks = VanillaBlocks::OAK_PLANKS()->getStateId();
+		$wet = [];
 		foreach($pieces as $piece){
 			$t = $piece->template;
 			foreach($t->blocks as $index => $id){
@@ -67,9 +73,36 @@ final class StructurePlacer{
 				}
 				if($wy >= self::MIN_Y && $wy <= self::MAX_Y){
 					$chunk->setBlockStateId($wx & 15, $wy, $wz & 15, $id);
+					if(($piece->flags & PlacedPiece::FLOOD) !== 0 && $wy <= self::SEA_LEVEL && $this->needsWater($id)){
+						$wet[$wy >> 4][] = [$wx & 15, $wy & 15, $wz & 15];
+					}
 				}
 			}
 		}
+		foreach($wet as $subY => $positions){
+			self::waterlog($chunk, $subY, $positions, $water);
+		}
+	}
+
+	/** Coral and sea pickles die or leave a bubble of air without water in their own block. */
+	private function needsWater(int $stateId) : bool{
+		$block = RuntimeBlockStateRegistry::getInstance()->fromStateId($stateId);
+		return $block instanceof Coral || $block instanceof FloorCoralFan || $block instanceof SeaPickle;
+	}
+
+	/**
+	 * Puts water into the second block layer, which Chunk has no setter for.
+	 *
+	 * @param list<array{int, int, int}> $positions
+	 */
+	private static function waterlog(Chunk $chunk, int $subY, array $positions, int $water) : void{
+		$old = $chunk->getSubChunk($subY);
+		$layers = $old->getBlockLayers();
+		$layers[1] ??= new PalettedBlockArray($old->getEmptyBlockId());
+		foreach($positions as [$x, $y, $z]){
+			$layers[1]->set($x, $y, $z, $water);
+		}
+		$chunk->setSubChunk($subY, new SubChunk($old->getEmptyBlockId(), $layers, $old->getBiomeArray()));
 	}
 
 	/**

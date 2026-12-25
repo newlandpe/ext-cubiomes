@@ -21,6 +21,7 @@ final class StructureTemplate{
 	 * @param array<int, int>   $blocks     index() => block state ID
 	 * @param array<int, Block> $tileBlocks index() => block which needs a tile entity
 	 * @param list<Jigsaw>      $jigsaws
+	 * @param list<int>         $markers    index() of places marked for decoration
 	 */
 	public function __construct(
 		public readonly int $sizeX,
@@ -28,7 +29,8 @@ final class StructureTemplate{
 		public readonly int $sizeZ,
 		public readonly array $blocks,
 		public readonly array $tileBlocks = [],
-		public readonly array $jigsaws = []
+		public readonly array $jigsaws = [],
+		public readonly array $markers = []
 	){}
 
 	public function index(int $x, int $y, int $z) : int{
@@ -75,7 +77,7 @@ final class StructureTemplate{
 			[$rx, $rz] = $map($j->x, $j->z);
 			$jigsaws[] = new Jigsaw($rx, $j->y, $rz, BlockRotator::facing($j->front, $turns), $j->name, $j->target, $j->pool);
 		}
-		return new self($sizeX, $this->sizeY, $sizeZ, $blocks, $tiles, $jigsaws);
+		return new self($sizeX, $this->sizeY, $sizeZ, $blocks, $tiles, $jigsaws, array_map($newIndex, $this->markers));
 	}
 
 	/** This template reflected: west to east if $flipX, else north to south. */

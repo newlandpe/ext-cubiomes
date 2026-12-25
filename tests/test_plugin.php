@@ -259,6 +259,20 @@ for($layout = 0; $layout < 200; ++$layout){
 }
 check($holes === 0, "no one-block gaps in mansion floors ($holes)");
 
+$features = [];
+for($cx = -3000; $cx <= 3000 && count($features) < 3; $cx += 3){
+	for($cz = -3000; $cz <= 3000 && count($features) < 3; $cz += 3){
+		foreach(CubiomesGen\structure\Features::near($native, 12345, $cx, $cz) as $s){
+			if(!isset($features[$s["type"]]) && $planner->plan($s) !== []){
+				$features[$s["type"]] = $s;
+			}
+		}
+	}
+}
+foreach(["fossil", "deep_fossil", "coral"] as $type){
+	check(isset($features[$type]), "$type is found" . (isset($features[$type]) ? " at {$features[$type]["x"]} {$features[$type]["z"]}" : ""));
+}
+
 $village = array_values($found["village"])[0];
 $again = new CubiomesGen\structure\StructurePlanner($library, $native, 12345);
 $key = fn(array $pieces) => array_map(fn($p) => [$p->x, $p->y, $p->z, $p->template->sizeX, $p->template->sizeY, $p->flags], $pieces);
@@ -295,6 +309,40 @@ for($x = -3; $x <= 3; ++$x){
 	}
 }
 $forward = populate($coords);
+foreach($features as $type => $s){
+	$around = [];
+	for($x = -1; $x <= 2; ++$x){
+		for($z = -1; $z <= 2; ++$z){
+			$around[] = [($s["x"] >> 4) + $x, ($s["z"] >> 4) + $z];
+		}
+	}
+	check(populate($around) === populate(array_reverse($around)), "$type does not depend on the chunk order");
+}
+//plants of a reef must have water in their own block
+$reef = $features["coral"];
+$world = new pocketmine\world\SimpleChunkManager(-64, 320);
+$plants = $dry = 0;
+for($x = -1; $x <= 2; ++$x){
+	for($z = -1; $z <= 2; ++$z){
+		[$cx, $cz] = [($reef["x"] >> 4) + $x, ($reef["z"] >> 4) + $z];
+		$generator->generateChunk($world, $cx, $cz);
+		$generator->populateChunk($world, $cx, $cz);
+		for($bx = 0; $bx < 16; ++$bx){
+			for($bz = 0; $bz < 16; ++$bz){
+				for($y = 0; $y < 62; ++$y){
+					$block = pocketmine\block\RuntimeBlockStateRegistry::getInstance()->fromStateId($world->getChunk($cx, $cz)->getBlockStateId($bx, $y, $bz));
+					if($block instanceof pocketmine\block\Coral || $block instanceof pocketmine\block\FloorCoralFan || $block instanceof pocketmine\block\SeaPickle){
+						++$plants;
+						$layers = $world->getChunk($cx, $cz)->getSubChunk($y >> 4)->getBlockLayers();
+						$dry += isset($layers[1]) && $layers[1]->get($bx, $y & 15, $bz) === VanillaBlocks::WATER()->getStateId() ? 0 : 1;
+					}
+				}
+			}
+		}
+	}
+}
+check($plants > 0 && $dry === 0, "$plants reef plants, $dry without water");
+
 check($forward === populate(array_reverse($coords)), "a village is identical whatever order its chunks are populated in");
 $generator = new CubiomesWorldGenerator(12345, "");
 check($generator->structurePieces($village["x"] >> 4, $village["z"] >> 4) !== [], "the village has pieces in its start chunk");

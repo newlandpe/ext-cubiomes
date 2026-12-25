@@ -220,7 +220,7 @@ final class TemplateLoader{
 				$legacy && $name === "minecraft:stone_stairs" ? "minecraft:cobblestone_stairs" : $name, $properties)];
 		}
 
-		$blocks = $tiles = $jigsaws = [];
+		$blocks = $tiles = $jigsaws = $markers = [];
 		foreach(self::list($root, "blocks") as $entry){
 			if(!$entry instanceof CompoundTag){
 				throw new TemplateException("Invalid block list");
@@ -254,6 +254,10 @@ final class TemplateLoader{
 			//mansion rooms mark their chests with data structure blocks
 			if($name === "minecraft:structure_block"){
 				$marker = $entry->getCompoundTag("nbt")?->getString("metadata", "") ?? "";
+				//coral crusts mark where plants may grow ("blockMarker", "blockMarkers")
+				if(str_starts_with($marker, "blockMarker")){
+					$markers[] = ($x * $sy + $y) * $sz + $z;
+				}
 				$chest = match($marker){
 					"ChestNorth" => Facing::NORTH, "ChestSouth" => Facing::SOUTH,
 					"ChestWest" => Facing::WEST, "ChestEast" => Facing::EAST, default => null,
@@ -271,6 +275,6 @@ final class TemplateLoader{
 				$tiles[$index] = clone $block;
 			}
 		}
-		return new StructureTemplate($sx, $sy, $sz, $blocks, $tiles, $jigsaws);
+		return new StructureTemplate($sx, $sy, $sz, $blocks, $tiles, $jigsaws, $markers);
 	}
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CubiomesGen;
 
 use Cubiomes\WorldGenerator;
+use CubiomesGen\structure\Features;
 use CubiomesGen\structure\PlacedPiece;
 use CubiomesGen\structure\StructureLibrary;
 use CubiomesGen\structure\StructurePlacer;
@@ -179,7 +180,8 @@ final class CubiomesWorldGenerator extends Generator{
 			$this->planner = new StructurePlanner($library, $this->native, $this->seed);
 		}
 		$pieces = [];
-		foreach($this->native->getStructuresForChunk($chunkX, $chunkZ) as $structure){
+		foreach([...$this->native->getStructuresForChunk($chunkX, $chunkZ),
+				...Features::near($this->native, $this->seed, $chunkX, $chunkZ)] as $structure){
 			foreach($this->planner->plan($structure) as $piece){
 				if($piece->intersectsChunk($chunkX, $chunkZ)){
 					$pieces[] = $piece;

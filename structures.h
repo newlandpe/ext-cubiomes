@@ -4,12 +4,13 @@
 #ifndef CUBIOMES_STRUCTURES_H
 #define CUBIOMES_STRUCTURES_H
 
+#include "cubiomes/finders.h"
 #include "terrain_gen.h"
 
-/* Upper bound on the results for one chunk: every listed type has a region of
- * at least 20 chunks, so no type can contribute more than 4 entries. */
-#define CB_MAX_STRUCTURES 64
+/* Upper bound on the results for one chunk across all Overworld types. */
+#define CB_MAX_STRUCTURES 128
 #define CB_MAX_FOSSILS    18
+#define CB_MAX_STRONGHOLDS 128
 
 typedef struct {
     const char *type;
@@ -37,5 +38,15 @@ int cb_find_fossils(const TerrainGen *tg, int chunk_x, int chunk_z,
                     CbFossil out[CB_MAX_FOSSILS]);
 
 int cb_is_slime_chunk(uint64_t seed, int chunk_x, int chunk_z);
+
+int cb_structure_kind(const char *type);
+
+int cb_get_structure_variant(const TerrainGen *tg, const char *type,
+                             int x, int z, StructureVariant *out);
+
+int cb_get_structure_pieces(const TerrainGen *tg, const char *type,
+                            int x, int z, Piece *out, int buf_cap, int limit);
+
+int cb_get_strongholds(const TerrainGen *tg, Pos *out, int limit);
 
 #endif

@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include "cubiomes/finders.h"
 #include "cubiomes/features/overworld_fossil.h"
 #include "structures.h"
@@ -9,19 +11,58 @@ static const struct {
     int reach;
     const char *name;
 } CB_STRUCTURE_KINDS[] = {
-    {Village,        96, "village"},
-    {Outpost,        48, "pillager_outpost"},
-    {Ancient_City,  128, "ancient_city"},
-    {Trail_Ruins,    80, "trail_ruins"},
-    {Mansion,        96, "mansion"},
-    {Igloo,          32, "igloo"},
-    {Shipwreck,      48, "shipwreck"},
-    {Ocean_Ruin,     48, "ocean_ruin"},
-    {Ruined_Portal,  32, "ruined_portal"},
-    {Desert_Pyramid, 32, "desert_pyramid"},
-    {Jungle_Temple,  32, "jungle_temple"},
-    {Swamp_Hut,      32, "swamp_hut"},
-    {Monument,       48, "monument"},
+    {Village,         96, "village"},
+    {Outpost,         48, "pillager_outpost"},
+    {Ancient_City,   128, "ancient_city"},
+    {Trail_Ruins,     80, "trail_ruins"},
+    {Mansion,         96, "mansion"},
+    {Igloo,           32, "igloo"},
+    {Shipwreck,       48, "shipwreck"},
+    {Ocean_Ruin,      48, "ocean_ruin"},
+    {Ruined_Portal,   32, "ruined_portal"},
+    {Desert_Pyramid,  32, "desert_pyramid"},
+    {Jungle_Temple,   32, "jungle_temple"},
+    {Swamp_Hut,       32, "swamp_hut"},
+    {Monument,        48, "monument"},
+    {Treasure,        16, "buried_treasure"},
+    {Mineshaft,       96, "mineshaft"},
+    {Desert_Well,     16, "desert_well"},
+    {Geode,           16, "geode"},
+    {Trial_Chambers,  96, "trial_chambers"},
+    {Abandoned_Camp,  32, "abandoned_camp"},
+};
+
+static const struct {
+    int kind;
+    const char *name;
+} CB_ALL_STRUCTURE_NAMES[] = {
+    {Village,         "village"},
+    {Outpost,         "pillager_outpost"},
+    {Ancient_City,    "ancient_city"},
+    {Trail_Ruins,     "trail_ruins"},
+    {Mansion,         "mansion"},
+    {Igloo,           "igloo"},
+    {Shipwreck,       "shipwreck"},
+    {Ocean_Ruin,      "ocean_ruin"},
+    {Ruined_Portal,   "ruined_portal"},
+    {Ruined_Portal_N, "ruined_portal_n"},
+    {Desert_Pyramid,  "desert_pyramid"},
+    {Jungle_Temple,   "jungle_temple"},
+    {Swamp_Hut,       "swamp_hut"},
+    {Monument,        "monument"},
+    {Treasure,        "buried_treasure"},
+    {Mineshaft,       "mineshaft"},
+    {Desert_Well,     "desert_well"},
+    {Geode,           "geode"},
+    {Trial_Chambers,  "trial_chambers"},
+    {Abandoned_Camp,  "abandoned_camp"},
+    {Stronghold,      "stronghold"},
+    {Fortress,        "fortress"},
+    {Bastion,         "bastion"},
+    {Nether_Fossil,   "nether_fossil"},
+    {End_City,        "end_city"},
+    {End_Gateway,     "end_gateway"},
+    {End_Island,      "end_island"},
 };
 
 static inline int floor_div(int a, int b)
@@ -113,4 +154,77 @@ int cb_find_fossils(const TerrainGen *tg, int chunk_x, int chunk_z,
 int cb_is_slime_chunk(uint64_t seed, int chunk_x, int chunk_z)
 {
     return isSlimeChunk(seed, chunk_x, chunk_z);
+}
+
+int cb_structure_kind(const char *type)
+{
+    for (size_t i = 0; i < sizeof(CB_ALL_STRUCTURE_NAMES) / sizeof(*CB_ALL_STRUCTURE_NAMES); i++) {
+        if (strcmp(type, CB_ALL_STRUCTURE_NAMES[i].name) == 0) {
+            return CB_ALL_STRUCTURE_NAMES[i].kind;
+        }
+    }
+    return -1;
+}
+
+int cb_get_structure_variant(const TerrainGen *tg, const char *type,
+                             int x, int z, StructureVariant *out)
+{
+    const int kind = cb_structure_kind(type);
+    if (kind < 0) {
+        return 0;
+    }
+    memset(out, 0, sizeof(*out));
+    const int biome = terrain_java_biome(tg, x + 8, 64, z + 8);
+    return getVariant(out, kind, tg->tn.g.mc, tg->seed, x, z, biome);
+}
+
+int cb_get_structure_pieces(const TerrainGen *tg, const char *type,
+                            int x, int z, Piece *out, int buf_cap, int limit)
+{
+    const int kind = cb_structure_kind(type);
+    if (kind < 0 || limit <= 0 || buf_cap <= 0) {
+        return 0;
+    }
+    const int biome = terrain_java_biome(tg, x + 8, 64, z + 8);
+    StructureSaltConfig ssconf;
+    memset(&ssconf, 0, sizeof(ssconf));
+    if (!getStructureSaltConfig(kind, tg->tn.g.mc, biome, &ssconf)) {
+        return 0;
+    }
+    StructureVariant sv;
+    memset(&sv, 0, sizeof(sv));
+    const int has_variant = getVariant(&sv, kind, tg->tn.g.mc, tg->seed, x, z, biome);
+    if (!has_variant && (kind == Igloo || kind == Shipwreck || kind == Ocean_Ruin
+                         || kind == Ruined_Portal || kind == Ruined_Portal_N
+                         || kind == Bastion || kind == Abandoned_Camp)) {
+        return 0;
+    }
+    if (kind == Igloo && sv.basement && sv.size + 2 > buf_cap) {
+        return 0;
+    }
+    const int gen_limit = limit < buf_cap ? limit : buf_cap;
+    memset(out, 0, sizeof(Piece) * (size_t) buf_cap);
+    const int count = getStructurePieces(out, gen_limit, kind, ssconf, &sv,
+                                         tg->tn.g.mc, tg->seed, x, z);
+    if (count <= 0) {
+        return 0;
+    }
+    return count < limit ? count : limit;
+}
+
+int cb_get_strongholds(const TerrainGen *tg, Pos *out, int limit)
+{
+    if (limit <= 0) {
+        return 0;
+    }
+    if (limit > CB_MAX_STRONGHOLDS) {
+        limit = CB_MAX_STRONGHOLDS;
+    }
+    StrongholdIter sh;
+    initFirstStronghold(&sh, tg->tn.g.mc, tg->seed);
+    int count = 0;
+    while (count < limit && nextStronghold(&sh, &tg->tn.g) > 0) {
+        out[count++] = sh.pos;
+    }
+    return count;
 }

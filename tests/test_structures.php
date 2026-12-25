@@ -48,13 +48,15 @@ check($mansion, "mansion found");
 $aligned = $reported = true;
 foreach($seen as $type => $list){
 	foreach($list as $key => [$x, $z]){
-		$aligned = $aligned && ($x & 15) === 0 && ($z & 15) === 0;
+		if(!in_array($type, ["geode", "desert_well", "buried_treasure"], true)){
+			$aligned = $aligned && ($x & 15) === 0 && ($z & 15) === 0;
+		}
 		//the start chunk itself must always report the structure
 		$here = array_map(fn($s) => "{$s["type"]}:{$s["x"]}:{$s["z"]}", $gen->getStructuresForChunk($x >> 4, $z >> 4));
 		$reported = $reported && in_array($key, $here, true);
 	}
 }
-check($aligned, "positions are chunk origins");
+check($aligned, "chunk-based structure positions are chunk origins");
 check($reported, "every structure is reported by its own start chunk");
 
 [$x, $z] = array_values($seen["village"])[0];
@@ -126,5 +128,26 @@ for($cx = -400; $cx <= 400 && count($fossilTypes) < 2; $cx += 3){
 }
 check(isset($fossilTypes["coal_fossil"]) && isset($fossilTypes["diamond_fossil"]),
 	"both coal_fossil and diamond_fossil found via cubiomes");
+
+echo "-- Extended structures, variants, pieces and strongholds\n";
+foreach(["buried_treasure", "mineshaft", "geode", "trial_chambers"] as $type){
+	check(isset($seen[$type]), "extended type $type found");
+}
+[$vx, $vz] = array_values($seen["village"])[0];
+$vv = $gen->getStructureVariant("village", $vx, $vz);
+check($vv !== null && is_bool($vv["abandoned"]) && is_int($vv["rotation"]), "village variant returned");
+[$rx, $rz] = array_values($seen["ocean_ruin"])[0];
+$ruinPieces = $gen->getStructurePieces("ocean_ruin", $rx, $rz);
+check($ruinPieces !== [] && isset($ruinPieces[0]["name"], $ruinPieces[0]["chests"]),
+	"ocean_ruin returned " . count($ruinPieces) . " piece(s)");
+[$mx, $mz] = array_values($seen["mineshaft"])[0];
+$minePieces = $gen->getStructurePieces("mineshaft", $mx, $mz, 64);
+check($minePieces !== [], "mineshaft returned " . count($minePieces) . " piece(s)");
+$strongholds = $gen->getStrongholds(3);
+check(count($strongholds) === 3 && is_int($strongholds[0]["x"]) && is_int($strongholds[0]["z"]),
+	"getStrongholds(3) returned 3 strongholds");
+$shPieces = $gen->getStructurePieces("stronghold", $strongholds[0]["x"], $strongholds[0]["z"], 128);
+check($shPieces !== [], "stronghold returned " . count($shPieces) . " piece(s)");
+check($gen->getStructureVariant("unknown_type", 0, 0) === null, "unknown variant returns null");
 
 finish();

@@ -370,6 +370,147 @@ PHP_METHOD(Cubiomes_WorldGenerator, getFossilsForChunk)
     }
 }
 
+PHP_METHOD(Cubiomes_WorldGenerator, getStructureVariant)
+{
+    zend_string *type;
+    zend_long x, z;
+
+    ZEND_PARSE_PARAMETERS_START(3, 3)
+        Z_PARAM_STR(type)
+        Z_PARAM_LONG(x)
+        Z_PARAM_LONG(z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (x < -CB_MAX_BLOCK || x >= CB_MAX_BLOCK || z < -CB_MAX_BLOCK || z >= CB_MAX_BLOCK) {
+        zend_value_error("Coordinates are out of range");
+        RETURN_THROWS();
+    }
+
+    StructureVariant sv;
+    if (!cb_get_structure_variant(self->terrain, ZSTR_VAL(type), (int) x, (int) z, &sv)) {
+        RETURN_NULL();
+    }
+    array_init_size(return_value, 15);
+    add_assoc_bool(return_value, "abandoned", sv.abandoned != 0);
+    add_assoc_bool(return_value, "giant", sv.giant != 0);
+    add_assoc_bool(return_value, "underground", sv.underground != 0);
+    add_assoc_bool(return_value, "airpocket", sv.airpocket != 0);
+    add_assoc_bool(return_value, "basement", sv.basement != 0);
+    add_assoc_bool(return_value, "cracked", sv.cracked != 0);
+    add_assoc_long(return_value, "size", sv.size);
+    add_assoc_long(return_value, "start", sv.start);
+    add_assoc_long(return_value, "biome", sv.biome);
+    add_assoc_long(return_value, "rotation", sv.rotation);
+    add_assoc_bool(return_value, "mirror", sv.mirror != 0);
+    add_assoc_long(return_value, "x", sv.x);
+    add_assoc_long(return_value, "y", sv.y);
+    add_assoc_long(return_value, "z", sv.z);
+    add_assoc_long(return_value, "sx", sv.sx);
+    add_assoc_long(return_value, "sy", sv.sy);
+    add_assoc_long(return_value, "sz", sv.sz);
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, getStructurePieces)
+{
+    zend_string *type;
+    zend_long x, z, max_pieces = 256;
+
+    ZEND_PARSE_PARAMETERS_START(3, 4)
+        Z_PARAM_STR(type)
+        Z_PARAM_LONG(x)
+        Z_PARAM_LONG(z)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_LONG(max_pieces)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (x < -CB_MAX_BLOCK || x >= CB_MAX_BLOCK || z < -CB_MAX_BLOCK || z >= CB_MAX_BLOCK) {
+        zend_value_error("Coordinates are out of range");
+        RETURN_THROWS();
+    }
+    if (max_pieces < 1 || max_pieces > 4096) {
+        zend_argument_value_error(4, "must be between 1 and 4096");
+        RETURN_THROWS();
+    }
+
+    const int buf_cap = (int) max_pieces < 256 ? 256 : (int) max_pieces;
+    Piece *pieces = ecalloc((size_t) buf_cap, sizeof(Piece));
+    const int count = cb_get_structure_pieces(self->terrain, ZSTR_VAL(type),
+                                              (int) x, (int) z, pieces,
+                                              buf_cap, (int) max_pieces);
+    array_init_size(return_value, count);
+    for (int i = 0; i < count; i++) {
+        const Piece *p = &pieces[i];
+        zval entry, chests;
+        array_init_size(&entry, 12);
+        add_assoc_string(&entry, "name", p->name ? p->name : "");
+        add_assoc_long(&entry, "x", p->pos.x);
+        add_assoc_long(&entry, "y", p->pos.y);
+        add_assoc_long(&entry, "z", p->pos.z);
+        add_assoc_long(&entry, "bb0x", p->bb0.x);
+        add_assoc_long(&entry, "bb0y", p->bb0.y);
+        add_assoc_long(&entry, "bb0z", p->bb0.z);
+        add_assoc_long(&entry, "bb1x", p->bb1.x);
+        add_assoc_long(&entry, "bb1y", p->bb1.y);
+        add_assoc_long(&entry, "bb1z", p->bb1.z);
+        add_assoc_long(&entry, "rotation", p->rot);
+        add_assoc_long(&entry, "type", p->type);
+        add_assoc_long(&entry, "additionalData", p->additionalData);
+
+        const int ccount = p->chestCount < 0 ? 0 : (p->chestCount > 4 ? 4 : p->chestCount);
+        array_init_size(&chests, ccount);
+        for (int c = 0; c < ccount; c++) {
+            zval ce;
+            array_init_size(&ce, 4);
+            add_assoc_long(&ce, "x", p->chestPoses[c].x);
+            add_assoc_long(&ce, "z", p->chestPoses[c].z);
+            add_assoc_long(&ce, "lootSeed", (zend_long) p->lootSeeds[c]);
+            add_assoc_string(&ce, "lootTable", p->lootTables[c] ? p->lootTables[c] : "");
+            add_next_index_zval(&chests, &ce);
+        }
+        add_assoc_zval(&entry, "chests", &chests);
+        add_next_index_zval(return_value, &entry);
+    }
+    efree(pieces);
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, getStrongholds)
+{
+    zend_long limit = CB_MAX_STRONGHOLDS;
+
+    ZEND_PARSE_PARAMETERS_START(0, 1)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_LONG(limit)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (limit < 1 || limit > CB_MAX_STRONGHOLDS) {
+        zend_argument_value_error(1, "must be between 1 and %d", CB_MAX_STRONGHOLDS);
+        RETURN_THROWS();
+    }
+
+    Pos found[CB_MAX_STRONGHOLDS];
+    const int count = cb_get_strongholds(self->terrain, found, (int) limit);
+    array_init_size(return_value, count);
+    for (int i = 0; i < count; i++) {
+        zval entry;
+        array_init_size(&entry, 2);
+        add_assoc_long(&entry, "x", found[i].x);
+        add_assoc_long(&entry, "z", found[i].z);
+        add_next_index_zval(return_value, &entry);
+    }
+}
+
 PHP_METHOD(Cubiomes_WorldGenerator, javaToBedrockBiome)
 {
     zend_long id;
@@ -421,6 +562,23 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getFossilsForChunk, 0, 2, IS_ARR
     ZEND_ARG_TYPE_INFO(0, chunkZ, IS_LONG, 0)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getStructureVariant, 0, 3, IS_ARRAY, 1)
+    ZEND_ARG_TYPE_INFO(0, type, IS_STRING, 0)
+    ZEND_ARG_TYPE_INFO(0, x, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, z, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getStructurePieces, 0, 3, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, type, IS_STRING, 0)
+    ZEND_ARG_TYPE_INFO(0, x, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, z, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, maxPieces, IS_LONG, 0, "256")
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getStrongholds, 0, 0, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, limit, IS_LONG, 0, "128")
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_javaToBedrockBiome, 0, 1, IS_LONG, 0)
     ZEND_ARG_TYPE_INFO(0, javaBiomeId, IS_LONG, 0)
 ZEND_END_ARG_INFO()
@@ -434,6 +592,9 @@ static const zend_function_entry cb_methods[] = {
     PHP_ME(Cubiomes_WorldGenerator, getSpawn, arginfo_getSpawn, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, isSlimeChunk, arginfo_isSlimeChunk, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, getFossilsForChunk, arginfo_getFossilsForChunk, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, getStructureVariant, arginfo_getStructureVariant, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, getStructurePieces, arginfo_getStructurePieces, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, getStrongholds, arginfo_getStrongholds, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, javaToBedrockBiome, arginfo_javaToBedrockBiome, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_FE_END
 };

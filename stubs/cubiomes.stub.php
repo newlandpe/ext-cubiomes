@@ -81,6 +81,22 @@ final class WorldGenerator{
 	public function getFossilsForChunk(int $chunkX, int $chunkZ) : array{
 	}
 
+	/**
+	 * @return array{abandoned: bool, giant: bool, underground: bool, airpocket: bool, basement: bool, cracked: bool, size: int, start: int, biome: int, rotation: int, mirror: bool, x: int, y: int, z: int, sx: int, sy: int, sz: int}|null
+	 */
+	public function getStructureVariant(string $type, int $x, int $z) : ?array{
+	}
+
+	/**
+	 * @return list<array{name: string, x: int, y: int, z: int, bb0x: int, bb0y: int, bb0z: int, bb1x: int, bb1y: int, bb1z: int, rotation: int, type: int, additionalData: int, chests: list<array{x: int, z: int, lootSeed: int, lootTable: string}>}>
+	 */
+	public function getStructurePieces(string $type, int $x, int $z, int $maxPieces = 256) : array{
+	}
+
+	/** @return list<array{x: int, z: int}> */
+	public function getStrongholds(int $limit = 128) : array{
+	}
+
 	public static function javaToBedrockBiome(int $javaBiomeId) : int{
 	}
 }

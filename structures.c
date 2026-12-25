@@ -110,6 +110,7 @@ int cb_find_structures(const TerrainGen *tg, int chunk_x, int chunk_z,
                 const int dx = p.x + 8 - cx, dz = p.z + 8 - cz;
                 if (dx > reach || dx < -reach || dz > reach || dz < -reach
                     || !isViableStructurePos(kind, g, p.x, p.z, 0)
+                    || (kind == End_City && !isViableEndCityTerrain(g, &tg->tn.sn, p.x, p.z))
                     || count >= CB_MAX_STRUCTURES) {
                     continue;
                 }
@@ -177,16 +178,67 @@ int cb_structure_kind(const char *type)
     return -1;
 }
 
-int cb_get_structure_variant(const TerrainGen *tg, const char *type,
-                             int x, int z, StructureVariant *out)
+int cb_get_structure_variant_ex(const TerrainGen *tg, const char *type,
+                                int x, int z, StructureVariant *out, int *has_ghast)
 {
+    if (has_ghast) {
+        *has_ghast = 0;
+    }
     const int kind = cb_structure_kind(type);
     if (kind < 0) {
         return 0;
     }
     memset(out, 0, sizeof(*out));
     const int biome = terrain_java_biome(tg, x + 8, 64, z + 8);
-    return getVariant(out, kind, tg->tn.g.mc, tg->seed, x, z, biome);
+    if (!getVariant(out, kind, tg->tn.g.mc, tg->seed, x, z, biome)) {
+        return 0;
+    }
+    if (kind == Nether_Fossil && tg->dim == DIM_NETHER) {
+        if (!isViableNetherFossilTerrain(x >> 4, z >> 4, out,
+                                         (BlendedNoise *) &tg->tn.base3dNoise, tg->tn.g.mc)) {
+            return 0;
+        }
+        if (has_ghast) {
+            *has_ghast = netherFossilHasGhast(x >> 4, z >> 4, tg->seed, out);
+        }
+    }
+    return 1;
+}
+
+int cb_get_structure_variant(const TerrainGen *tg, const char *type,
+                             int x, int z, StructureVariant *out)
+{
+    return cb_get_structure_variant_ex(tg, type, x, z, out, NULL);
+}
+
+int cb_is_viable_end_city_terrain(const TerrainGen *tg, int x, int z)
+{
+    if (tg->dim != DIM_END) {
+        return 0;
+    }
+    return isViableEndCityTerrain((Generator *) &tg->tn.g, &tg->tn.sn, x, z);
+}
+
+void cb_get_fixed_end_gateways(const TerrainGen *tg, Pos out[20])
+{
+    getFixedEndGateways(tg->tn.g.mc, tg->seed, out);
+}
+
+int cb_get_linked_end_gateway(const TerrainGen *tg, int src_x, int src_z,
+                              Pos *chunk_out, Pos *pos_out)
+{
+    if (tg->dim != DIM_END) {
+        return 0;
+    }
+    Pos src = {src_x, src_z};
+    *chunk_out = getLinkedGatewayChunk(&tg->tn.g.en, &tg->tn.sn, tg->seed, src, NULL);
+    *pos_out = getLinkedGatewayPos(&tg->tn.g.en, &tg->tn.sn, tg->seed, src);
+    return 1;
+}
+
+void cb_get_village_houses(uint64_t seed, int chunk_x, int chunk_z, int out[HOUSE_NUM])
+{
+    getHouseList(out, seed, chunk_x, chunk_z);
 }
 
 int cb_get_structure_pieces(const TerrainGen *tg, const char *type,

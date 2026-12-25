@@ -172,5 +172,33 @@ for($cx = -100; $cx <= 100 && !isset($eTypes["end_city"]); $cx += 4){
 	}
 }
 check(isset($eTypes["end_city"]), "End city found");
+$ec = $eTypes["end_city"];
+check($endGen->isViableEndCityTerrain($ec["x"], $ec["z"]), "isViableEndCityTerrain() true for reported end_city");
+
+$gateways = $endGen->getFixedEndGateways();
+check(count($gateways) === 20 && is_int($gateways[0]["x"]) && is_int($gateways[0]["z"]), "getFixedEndGateways() returned 20 positions");
+$linked = $endGen->getLinkedEndGateway($gateways[0]["x"], $gateways[0]["z"]);
+check(is_int($linked["chunkX"]) && is_int($linked["chunkZ"]) && is_int($linked["x"]) && is_int($linked["z"]),
+	"getLinkedEndGateway() returned ({$linked["x"]}, {$linked["z"]})");
+
+$fossilChecked = false;
+for($cx = -60; $cx <= 60 && !$fossilChecked; $cx += 4){
+	for($cz = -60; $cz <= 60 && !$fossilChecked; $cz += 4){
+		foreach($netherGen->getStructuresForChunk($cx, $cz) as $s){
+			if($s["type"] === "nether_fossil"){
+				$fv = $netherGen->getStructureVariant("nether_fossil", $s["x"], $s["z"]);
+				if($fv !== null){
+					check(is_bool($fv["hasGhast"]) && $fv["y"] >= 32 && $fv["y"] <= 125, "nether_fossil terrain-validated y={$fv["y"]} hasGhast=" . (int) $fv["hasGhast"]);
+					$fossilChecked = true;
+					break;
+				}
+			}
+		}
+	}
+}
+check($fossilChecked, "found terrain-viable nether_fossil");
+
+$houses = $gen->getVillageHouseList(0, 0);
+check(count($houses) === 9 && isset($houses["small"], $houses["blacksmith"], $houses["large"]), "getVillageHouseList() returns 9 house counts");
 
 finish();

@@ -412,16 +412,18 @@ PHP_METHOD(Cubiomes_WorldGenerator, getStructureVariant)
     }
 
     StructureVariant sv;
-    if (!cb_get_structure_variant(self->terrain, ZSTR_VAL(type), (int) x, (int) z, &sv)) {
+    int has_ghast = 0;
+    if (!cb_get_structure_variant_ex(self->terrain, ZSTR_VAL(type), (int) x, (int) z, &sv, &has_ghast)) {
         RETURN_NULL();
     }
-    array_init_size(return_value, 15);
+    array_init_size(return_value, 18);
     add_assoc_bool(return_value, "abandoned", sv.abandoned != 0);
     add_assoc_bool(return_value, "giant", sv.giant != 0);
     add_assoc_bool(return_value, "underground", sv.underground != 0);
     add_assoc_bool(return_value, "airpocket", sv.airpocket != 0);
     add_assoc_bool(return_value, "basement", sv.basement != 0);
     add_assoc_bool(return_value, "cracked", sv.cracked != 0);
+    add_assoc_bool(return_value, "hasGhast", has_ghast != 0);
     add_assoc_long(return_value, "size", sv.size);
     add_assoc_long(return_value, "start", sv.start);
     add_assoc_long(return_value, "biome", sv.biome);
@@ -530,6 +532,106 @@ PHP_METHOD(Cubiomes_WorldGenerator, getStrongholds)
         add_assoc_long(&entry, "z", found[i].z);
         add_next_index_zval(return_value, &entry);
     }
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, isViableEndCityTerrain)
+{
+    zend_long x, z;
+
+    ZEND_PARSE_PARAMETERS_START(2, 2)
+        Z_PARAM_LONG(x)
+        Z_PARAM_LONG(z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (x < -CB_MAX_BLOCK || x >= CB_MAX_BLOCK || z < -CB_MAX_BLOCK || z >= CB_MAX_BLOCK) {
+        zend_value_error("Coordinates are out of range");
+        RETURN_THROWS();
+    }
+    RETURN_BOOL(cb_is_viable_end_city_terrain(self->terrain, (int) x, (int) z) != 0);
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, getFixedEndGateways)
+{
+    ZEND_PARSE_PARAMETERS_NONE();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    Pos gateways[20];
+    cb_get_fixed_end_gateways(self->terrain, gateways);
+    array_init_size(return_value, 20);
+    for (int i = 0; i < 20; i++) {
+        zval entry;
+        array_init_size(&entry, 2);
+        add_assoc_long(&entry, "x", gateways[i].x);
+        add_assoc_long(&entry, "z", gateways[i].z);
+        add_next_index_zval(return_value, &entry);
+    }
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, getLinkedEndGateway)
+{
+    zend_long src_x, src_z;
+
+    ZEND_PARSE_PARAMETERS_START(2, 2)
+        Z_PARAM_LONG(src_x)
+        Z_PARAM_LONG(src_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (src_x < -CB_MAX_BLOCK || src_x >= CB_MAX_BLOCK || src_z < -CB_MAX_BLOCK || src_z >= CB_MAX_BLOCK) {
+        zend_value_error("Coordinates are out of range");
+        RETURN_THROWS();
+    }
+    Pos chunk_out, pos_out;
+    if (!cb_get_linked_end_gateway(self->terrain, (int) src_x, (int) src_z, &chunk_out, &pos_out)) {
+        zend_value_error("getLinkedEndGateway() requires DIM_END");
+        RETURN_THROWS();
+    }
+    array_init_size(return_value, 4);
+    add_assoc_long(return_value, "chunkX", chunk_out.x);
+    add_assoc_long(return_value, "chunkZ", chunk_out.z);
+    add_assoc_long(return_value, "x", pos_out.x);
+    add_assoc_long(return_value, "z", pos_out.z);
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, getVillageHouseList)
+{
+    zend_long cx, cz;
+
+    ZEND_PARSE_PARAMETERS_START(2, 2)
+        Z_PARAM_LONG(cx)
+        Z_PARAM_LONG(cz)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (cx < -CB_MAX_CHUNK || cx >= CB_MAX_CHUNK || cz < -CB_MAX_CHUNK || cz >= CB_MAX_CHUNK) {
+        zend_value_error("Chunk coordinates are out of range");
+        RETURN_THROWS();
+    }
+    int houses[HOUSE_NUM];
+    cb_get_village_houses(self->terrain->seed, (int) cx, (int) cz, houses);
+    array_init_size(return_value, HOUSE_NUM);
+    add_assoc_long(return_value, "small", houses[HouseSmall]);
+    add_assoc_long(return_value, "church", houses[Church]);
+    add_assoc_long(return_value, "library", houses[Library]);
+    add_assoc_long(return_value, "woodHut", houses[WoodHut]);
+    add_assoc_long(return_value, "butcher", houses[Butcher]);
+    add_assoc_long(return_value, "farmLarge", houses[FarmLarge]);
+    add_assoc_long(return_value, "farmSmall", houses[FarmSmall]);
+    add_assoc_long(return_value, "blacksmith", houses[Blacksmith]);
+    add_assoc_long(return_value, "large", houses[HouseLarge]);
 }
 
 PHP_METHOD(Cubiomes_WorldGenerator, generateLoot)
@@ -653,6 +755,24 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getStrongholds, 0, 0, IS_ARRAY, 
     ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, limit, IS_LONG, 0, "128")
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_isViableEndCityTerrain, 0, 2, _IS_BOOL, 0)
+    ZEND_ARG_TYPE_INFO(0, x, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, z, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getFixedEndGateways, 0, 0, IS_ARRAY, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getLinkedEndGateway, 0, 2, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, srcX, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, srcZ, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getVillageHouseList, 0, 2, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, chunkX, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, chunkZ, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_generateLoot, 0, 2, IS_ARRAY, 0)
     ZEND_ARG_TYPE_INFO(0, lootTable, IS_STRING, 0)
     ZEND_ARG_TYPE_INFO(0, lootSeed, IS_LONG, 0)
@@ -675,6 +795,10 @@ static const zend_function_entry cb_methods[] = {
     PHP_ME(Cubiomes_WorldGenerator, getStructureVariant, arginfo_getStructureVariant, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, getStructurePieces, arginfo_getStructurePieces, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, getStrongholds, arginfo_getStrongholds, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, isViableEndCityTerrain, arginfo_isViableEndCityTerrain, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, getFixedEndGateways, arginfo_getFixedEndGateways, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, getLinkedEndGateway, arginfo_getLinkedEndGateway, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, getVillageHouseList, arginfo_getVillageHouseList, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, generateLoot, arginfo_generateLoot, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(Cubiomes_WorldGenerator, javaToBedrockBiome, arginfo_javaToBedrockBiome, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_FE_END

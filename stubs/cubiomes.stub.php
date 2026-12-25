@@ -108,7 +108,7 @@ final class WorldGenerator{
 	}
 
 	/**
-	 * @return array{abandoned: bool, giant: bool, underground: bool, airpocket: bool, basement: bool, cracked: bool, size: int, start: int, biome: int, rotation: int, mirror: bool, x: int, y: int, z: int, sx: int, sy: int, sz: int}|null
+	 * @return array{abandoned: bool, giant: bool, underground: bool, airpocket: bool, basement: bool, cracked: bool, hasGhast: bool, size: int, start: int, biome: int, rotation: int, mirror: bool, x: int, y: int, z: int, sx: int, sy: int, sz: int}|null
 	 */
 	public function getStructureVariant(string $type, int $x, int $z) : ?array{
 	}
@@ -121,6 +121,21 @@ final class WorldGenerator{
 
 	/** @return list<array{x: int, z: int}> */
 	public function getStrongholds(int $limit = 128) : array{
+	}
+
+	public function isViableEndCityTerrain(int $x, int $z) : bool{
+	}
+
+	/** @return list<array{x: int, z: int}> */
+	public function getFixedEndGateways() : array{
+	}
+
+	/** @return array{chunkX: int, chunkZ: int, x: int, z: int} */
+	public function getLinkedEndGateway(int $srcX, int $srcZ) : array{
+	}
+
+	/** @return array{small: int, church: int, library: int, woodHut: int, butcher: int, farmLarge: int, farmSmall: int, blacksmith: int, large: int} */
+	public function getVillageHouseList(int $chunkX, int $chunkZ) : array{
 	}
 
 	/**

@@ -1,5 +1,7 @@
 # ext-cubiomes
 
+[![Build and Release](https://github.com/newlandpe/ext-cubiomes/actions/workflows/release.yml/badge.svg)](https://github.com/newlandpe/ext-cubiomes/actions/workflows/release.yml)
+
 A native Minecraft 1.18+ world generator (Y = -64..319) for PocketMine-MP 5.x / Axolotl-PM.
 Requires PHP 8.3–8.5 ZTS and `ext-chunkutils2`.
 

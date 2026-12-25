@@ -40,6 +40,12 @@ const DIM_END = 1;
 const LARGE_BIOMES = 1;
 const FORCE_OCEAN_VARIANTS = 4;
 
+const CST_NONE = 0;
+const CST_IDEAL = 1;
+const CST_CLASSIC = 2;
+const CST_NORMAL = 3;
+const CST_BARELY = 4;
+
 /** Native Cubiomes world generator. Requires ext-cubiomes at runtime. */
 final class WorldGenerator{
 	public const MC_1_13 = 16;
@@ -72,6 +78,12 @@ final class WorldGenerator{
 
 	public const LARGE_BIOMES = 1;
 	public const FORCE_OCEAN_VARIANTS = 4;
+
+	public const CST_NONE = 0;
+	public const CST_IDEAL = 1;
+	public const CST_CLASSIC = 2;
+	public const CST_NORMAL = 3;
+	public const CST_BARELY = 4;
 
 	/** @param array<string, int> $blockStateMap */
 	public function __construct(int $seed, array $blockStateMap, int $mcVersion = self::MC_1_21, int $dimension = self::DIM_OVERWORLD, int $flags = 0){
@@ -142,6 +154,39 @@ final class WorldGenerator{
 	 * @return list<array{item: string, count: int, enchantments: list<array{id: string, level: int}>, effect: ?array{id: string, duration: int}}>
 	 */
 	public static function generateLoot(string $lootTable, int $lootSeed, int $mcVersion = self::MC_1_21) : array{
+	}
+
+	public static function isQuadBase(string $type, int $seed, int $mcVersion = self::MC_1_21, int $radius = 128) : float{
+	}
+
+	public static function getQuadHutConstellation(int $seed) : int{
+	}
+
+	/** @return list<array{regX: int, regZ: int}> */
+	public static function scanForQuads(string $type, int $seed, int $regX, int $regZ, int $regW, int $regH, int $mcVersion = self::MC_1_21, int $radius = 128, int $limit = 64) : array{
+	}
+
+	/**
+	 * @param list<array{x: int, z: int}> $positions
+	 * @return array{x: int, z: int, spaces: int}
+	 */
+	public static function getOptimalAfk(array $positions, int $ax, int $ay, int $az) : array{
+	}
+
+	/**
+	 * @param list<int> $required
+	 * @param list<int> $excluded
+	 * @param list<int> $matchAny
+	 */
+	public function checkForBiomes(int $x, int $z, int $w, int $h, array $required, array $excluded = [], array $matchAny = [], int $scale = 4, int $y = 0) : bool{
+	}
+
+	/** @return list<array{x: int, z: int, size: int}> */
+	public function getBiomeCenters(int $x, int $z, int $w, int $h, int $biomeId, int $minSize = 1, int $tolerance = 1, int $limit = 64) : array{
+	}
+
+	/** @param list<int> $targetBiomes */
+	public function monteCarloBiomes(int $x, int $z, int $w, int $h, array $targetBiomes, float $coverage, float $confidence = 0.95, int $scale = 4, int $y = 0) : bool{
 	}
 
 	public static function javaToBedrockBiome(int $javaBiomeId) : int{

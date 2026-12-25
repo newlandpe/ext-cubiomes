@@ -21,6 +21,7 @@
 #include "biome_map.h"
 #include "structures.h"
 #include "loot_gen.h"
+#include "seed_finder.h"
 
 /* generous bound: PocketMine worlds end far before this, and it keeps every
  * block coordinate inside int range */
@@ -696,6 +697,286 @@ PHP_METHOD(Cubiomes_WorldGenerator, generateLoot)
     }
 }
 
+static zend_result cb_read_int_list(HashTable *ht, int *out, int max_len, int *out_len, uint32_t arg_num)
+{
+    zval *val;
+    int count = 0;
+    ZEND_HASH_FOREACH_VAL(ht, val) {
+        if (count >= max_len) {
+            zend_argument_value_error(arg_num, "must contain at most %d entries", max_len);
+            return FAILURE;
+        }
+        ZVAL_DEREF(val);
+        if (Z_TYPE_P(val) != IS_LONG) {
+            zend_argument_value_error(arg_num, "must contain only integers");
+            return FAILURE;
+        }
+        out[count++] = (int) Z_LVAL_P(val);
+    } ZEND_HASH_FOREACH_END();
+    *out_len = count;
+    return SUCCESS;
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, isQuadBase)
+{
+    zend_string *type;
+    zend_long seed, mc = MC_1_21, radius = 128;
+
+    ZEND_PARSE_PARAMETERS_START(2, 4)
+        Z_PARAM_STR(type)
+        Z_PARAM_LONG(seed)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_LONG(mc)
+        Z_PARAM_LONG(radius)
+    ZEND_PARSE_PARAMETERS_END();
+
+    if (mc < MC_1_13 || mc > MC_NEWEST) {
+        zend_argument_value_error(3, "must be between MC_1_13 (%d) and MC_NEWEST (%d)",
+                                  (int) MC_1_13, (int) MC_NEWEST);
+        RETURN_THROWS();
+    }
+    RETURN_DOUBLE((double) cb_is_quad_base(ZSTR_VAL(type), (uint64_t) seed, (int) mc, (int) radius));
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, getQuadHutConstellation)
+{
+    zend_long seed;
+
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_LONG(seed)
+    ZEND_PARSE_PARAMETERS_END();
+
+    RETURN_LONG(cb_get_quad_hut_cst((uint64_t) seed));
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, scanForQuads)
+{
+    zend_string *type;
+    zend_long seed, reg_x, reg_z, reg_w, reg_h;
+    zend_long mc = MC_1_21, radius = 128, limit = 64;
+
+    ZEND_PARSE_PARAMETERS_START(6, 9)
+        Z_PARAM_STR(type)
+        Z_PARAM_LONG(seed)
+        Z_PARAM_LONG(reg_x)
+        Z_PARAM_LONG(reg_z)
+        Z_PARAM_LONG(reg_w)
+        Z_PARAM_LONG(reg_h)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_LONG(mc)
+        Z_PARAM_LONG(radius)
+        Z_PARAM_LONG(limit)
+    ZEND_PARSE_PARAMETERS_END();
+
+    if (reg_w <= 0 || reg_h <= 0 || (int64_t) reg_w * reg_h > CB_MAX_QUAD_SCAN) {
+        zend_value_error("Region area must be positive and at most %d regions", CB_MAX_QUAD_SCAN);
+        RETURN_THROWS();
+    }
+    if (mc < MC_1_13 || mc > MC_NEWEST) {
+        zend_argument_value_error(7, "must be between MC_1_13 (%d) and MC_NEWEST (%d)",
+                                  (int) MC_1_13, (int) MC_NEWEST);
+        RETURN_THROWS();
+    }
+    if (limit < 1 || limit > 256) {
+        zend_argument_value_error(9, "must be between 1 and 256");
+        RETURN_THROWS();
+    }
+
+    Pos *found = ecalloc((size_t) limit, sizeof(Pos));
+    const int count = cb_scan_for_quads(ZSTR_VAL(type), (uint64_t) seed, (int) mc, (int) radius,
+                                        (int) reg_x, (int) reg_z, (int) reg_w, (int) reg_h,
+                                        found, (int) limit);
+    if (count < 0) {
+        efree(found);
+        zend_argument_value_error(1, "unsupported structure type \"%s\" for quad scanning", ZSTR_VAL(type));
+        RETURN_THROWS();
+    }
+    array_init_size(return_value, count);
+    for (int i = 0; i < count; i++) {
+        zval entry;
+        array_init_size(&entry, 2);
+        add_assoc_long(&entry, "regX", found[i].x);
+        add_assoc_long(&entry, "regZ", found[i].z);
+        add_next_index_zval(return_value, &entry);
+    }
+    efree(found);
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, getOptimalAfk)
+{
+    HashTable *positions;
+    zend_long ax, ay, az;
+
+    ZEND_PARSE_PARAMETERS_START(4, 4)
+        Z_PARAM_ARRAY_HT(positions)
+        Z_PARAM_LONG(ax)
+        Z_PARAM_LONG(ay)
+        Z_PARAM_LONG(az)
+    ZEND_PARSE_PARAMETERS_END();
+
+    if (zend_hash_num_elements(positions) != 4) {
+        zend_argument_value_error(1, "must contain exactly 4 positions");
+        RETURN_THROWS();
+    }
+    Pos p[4];
+    int idx = 0;
+    zval *entry;
+    ZEND_HASH_FOREACH_VAL(positions, entry) {
+        ZVAL_DEREF(entry);
+        if (Z_TYPE_P(entry) != IS_ARRAY) {
+            zend_argument_value_error(1, "each entry must be an array{x: int, z: int}");
+            RETURN_THROWS();
+        }
+        zval *zx = zend_hash_str_find(Z_ARRVAL_P(entry), "x", 1);
+        zval *zz = zend_hash_str_find(Z_ARRVAL_P(entry), "z", 1);
+        if (!zx || !zz || Z_TYPE_P(zx) != IS_LONG || Z_TYPE_P(zz) != IS_LONG) {
+            zend_argument_value_error(1, "each entry must contain integer keys \"x\" and \"z\"");
+            RETURN_THROWS();
+        }
+        p[idx].x = (int) Z_LVAL_P(zx);
+        p[idx].z = (int) Z_LVAL_P(zz);
+        idx++;
+    } ZEND_HASH_FOREACH_END();
+
+    int spaces = 0;
+    Pos afk = cb_get_optimal_afk(p, (int) ax, (int) ay, (int) az, &spaces);
+    array_init_size(return_value, 3);
+    add_assoc_long(return_value, "x", afk.x);
+    add_assoc_long(return_value, "z", afk.z);
+    add_assoc_long(return_value, "spaces", spaces);
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, checkForBiomes)
+{
+    zend_long x, z, w, h, scale = 4, y = 0;
+    HashTable *req_ht, *exc_ht = NULL, *any_ht = NULL;
+
+    ZEND_PARSE_PARAMETERS_START(5, 9)
+        Z_PARAM_LONG(x)
+        Z_PARAM_LONG(z)
+        Z_PARAM_LONG(w)
+        Z_PARAM_LONG(h)
+        Z_PARAM_ARRAY_HT(req_ht)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_HT_OR_NULL(exc_ht)
+        Z_PARAM_ARRAY_HT_OR_NULL(any_ht)
+        Z_PARAM_LONG(scale)
+        Z_PARAM_LONG(y)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (w <= 0 || h <= 0 || w > 4096 || h > 4096) {
+        zend_value_error("Area width and height must be between 1 and 4096");
+        RETURN_THROWS();
+    }
+    if (scale != 1 && scale != 4 && scale != 16 && scale != 64 && scale != 256) {
+        zend_argument_value_error(8, "must be one of 1, 4, 16, 64, 256");
+        RETURN_THROWS();
+    }
+
+    int req[CB_MAX_BIOME_LIST], exc[CB_MAX_BIOME_LIST], any[CB_MAX_BIOME_LIST];
+    int req_len = 0, exc_len = 0, any_len = 0;
+    if (cb_read_int_list(req_ht, req, CB_MAX_BIOME_LIST, &req_len, 5) == FAILURE
+        || (exc_ht && cb_read_int_list(exc_ht, exc, CB_MAX_BIOME_LIST, &exc_len, 6) == FAILURE)
+        || (any_ht && cb_read_int_list(any_ht, any, CB_MAX_BIOME_LIST, &any_len, 7) == FAILURE)) {
+        RETURN_THROWS();
+    }
+
+    RETURN_BOOL(cb_check_for_biomes(self->terrain, (int) x, (int) z, (int) w, (int) h,
+                                    (int) scale, (int) y, req, req_len, exc, exc_len, any, any_len) != 0);
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, getBiomeCenters)
+{
+    zend_long x, z, w, h, biome_id, min_size = 1, tol = 1, limit = 64;
+
+    ZEND_PARSE_PARAMETERS_START(5, 8)
+        Z_PARAM_LONG(x)
+        Z_PARAM_LONG(z)
+        Z_PARAM_LONG(w)
+        Z_PARAM_LONG(h)
+        Z_PARAM_LONG(biome_id)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_LONG(min_size)
+        Z_PARAM_LONG(tol)
+        Z_PARAM_LONG(limit)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (w <= 0 || h <= 0 || w > 1024 || h > 1024) {
+        zend_value_error("Area width and height must be between 1 and 1024");
+        RETURN_THROWS();
+    }
+    if (limit < 1 || limit > 256) {
+        zend_argument_value_error(8, "must be between 1 and 256");
+        RETURN_THROWS();
+    }
+
+    Pos *pos = ecalloc((size_t) limit, sizeof(Pos));
+    int *siz = ecalloc((size_t) limit, sizeof(int));
+    const int count = cb_get_biome_centers(self->terrain, (int) x, (int) z, (int) w, (int) h,
+                                           (int) biome_id, (int) min_size, (int) tol,
+                                           pos, siz, (int) limit);
+    array_init_size(return_value, count);
+    for (int i = 0; i < count; i++) {
+        zval entry;
+        array_init_size(&entry, 3);
+        add_assoc_long(&entry, "x", pos[i].x);
+        add_assoc_long(&entry, "z", pos[i].z);
+        add_assoc_long(&entry, "size", siz[i]);
+        add_next_index_zval(return_value, &entry);
+    }
+    efree(pos);
+    efree(siz);
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, monteCarloBiomes)
+{
+    zend_long x, z, w, h, scale = 4, y = 0;
+    HashTable *targets_ht;
+    double coverage, confidence = 0.95;
+
+    ZEND_PARSE_PARAMETERS_START(6, 9)
+        Z_PARAM_LONG(x)
+        Z_PARAM_LONG(z)
+        Z_PARAM_LONG(w)
+        Z_PARAM_LONG(h)
+        Z_PARAM_ARRAY_HT(targets_ht)
+        Z_PARAM_DOUBLE(coverage)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_DOUBLE(confidence)
+        Z_PARAM_LONG(scale)
+        Z_PARAM_LONG(y)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (w <= 0 || h <= 0 || w > 4096 || h > 4096) {
+        zend_value_error("Area width and height must be between 1 and 4096");
+        RETURN_THROWS();
+    }
+    if (scale != 1 && scale != 4 && scale != 16 && scale != 64 && scale != 256) {
+        zend_argument_value_error(8, "must be one of 1, 4, 16, 64, 256");
+        RETURN_THROWS();
+    }
+    int targets[CB_MAX_BIOME_LIST];
+    int target_len = 0;
+    if (cb_read_int_list(targets_ht, targets, CB_MAX_BIOME_LIST, &target_len, 5) == FAILURE) {
+        RETURN_THROWS();
+    }
+    RETURN_BOOL(cb_monte_carlo_biomes(self->terrain, (int) x, (int) z, (int) w, (int) h,
+                                      (int) scale, (int) y, targets, target_len,
+                                      coverage, confidence, self->terrain->seed ^ 0x9E3779B97F4A7C15ULL) != 0);
+}
+
 PHP_METHOD(Cubiomes_WorldGenerator, javaToBedrockBiome)
 {
     zend_long id;
@@ -790,6 +1071,71 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_generateLoot, 0, 2, IS_ARRAY, 0)
     ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, mcVersion, IS_LONG, 0, "Cubiomes\\MC_1_21")
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_isQuadBase, 0, 2, IS_DOUBLE, 0)
+    ZEND_ARG_TYPE_INFO(0, type, IS_STRING, 0)
+    ZEND_ARG_TYPE_INFO(0, seed, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, mcVersion, IS_LONG, 0, "Cubiomes\\MC_1_21")
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, radius, IS_LONG, 0, "128")
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getQuadHutConstellation, 0, 1, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, seed, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_scanForQuads, 0, 6, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, type, IS_STRING, 0)
+    ZEND_ARG_TYPE_INFO(0, seed, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, regX, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, regZ, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, regW, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, regH, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, mcVersion, IS_LONG, 0, "Cubiomes\\MC_1_21")
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, radius, IS_LONG, 0, "128")
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, limit, IS_LONG, 0, "64")
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getOptimalAfk, 0, 4, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, positions, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, ax, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, ay, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, az, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_checkForBiomes, 0, 5, _IS_BOOL, 0)
+    ZEND_ARG_TYPE_INFO(0, x, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, z, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, w, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, h, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, required, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, excluded, IS_ARRAY, 0, "[]")
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, matchAny, IS_ARRAY, 0, "[]")
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, scale, IS_LONG, 0, "4")
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, y, IS_LONG, 0, "0")
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getBiomeCenters, 0, 5, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, x, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, z, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, w, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, h, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, biomeId, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, minSize, IS_LONG, 0, "1")
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, tolerance, IS_LONG, 0, "1")
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, limit, IS_LONG, 0, "64")
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_monteCarloBiomes, 0, 6, _IS_BOOL, 0)
+    ZEND_ARG_TYPE_INFO(0, x, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, z, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, w, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, h, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, targetBiomes, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, coverage, IS_DOUBLE, 0)
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, confidence, IS_DOUBLE, 0, "0.95")
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, scale, IS_LONG, 0, "4")
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, y, IS_LONG, 0, "0")
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_javaToBedrockBiome, 0, 1, IS_LONG, 0)
     ZEND_ARG_TYPE_INFO(0, javaBiomeId, IS_LONG, 0)
 ZEND_END_ARG_INFO()
@@ -811,6 +1157,13 @@ static const zend_function_entry cb_methods[] = {
     PHP_ME(Cubiomes_WorldGenerator, getLinkedEndGateway, arginfo_getLinkedEndGateway, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, getVillageHouseList, arginfo_getVillageHouseList, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, generateLoot, arginfo_generateLoot, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(Cubiomes_WorldGenerator, isQuadBase, arginfo_isQuadBase, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(Cubiomes_WorldGenerator, getQuadHutConstellation, arginfo_getQuadHutConstellation, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(Cubiomes_WorldGenerator, scanForQuads, arginfo_scanForQuads, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(Cubiomes_WorldGenerator, getOptimalAfk, arginfo_getOptimalAfk, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(Cubiomes_WorldGenerator, checkForBiomes, arginfo_checkForBiomes, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, getBiomeCenters, arginfo_getBiomeCenters, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, monteCarloBiomes, arginfo_monteCarloBiomes, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, javaToBedrockBiome, arginfo_javaToBedrockBiome, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_FE_END
 };
@@ -828,6 +1181,8 @@ static PHP_MINIT_FUNCTION(cubiomes)
         {"MC_26_4", MC_26_4}, {"MC_NEWEST", MC_NEWEST},
         {"DIM_NETHER", DIM_NETHER}, {"DIM_OVERWORLD", DIM_OVERWORLD}, {"DIM_END", DIM_END},
         {"LARGE_BIOMES", LARGE_BIOMES}, {"FORCE_OCEAN_VARIANTS", FORCE_OCEAN_VARIANTS},
+        {"CST_NONE", CST_NONE}, {"CST_IDEAL", CST_IDEAL}, {"CST_CLASSIC", CST_CLASSIC},
+        {"CST_NORMAL", CST_NORMAL}, {"CST_BARELY", CST_BARELY},
     };
     zend_class_entry ce;
 

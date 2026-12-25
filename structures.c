@@ -1,4 +1,5 @@
 #include "cubiomes/finders.h"
+#include "cubiomes/features/overworld_fossil.h"
 #include "structures.h"
 
 /* reach: how far (in blocks, per axis) a structure may extend from the centre
@@ -65,4 +66,51 @@ int cb_find_structures(const TerrainGen *tg, int chunk_x, int chunk_z,
         }
     }
     return count;
+}
+
+int cb_find_fossils(const TerrainGen *tg, int chunk_x, int chunk_z,
+                    CbFossil out[CB_MAX_FOSSILS])
+{
+    static const struct { int type; const char *name; } kinds[2] = {
+        {Coal_Fossil,    "coal_fossil"},
+        {Diamond_Fossil, "diamond_fossil"},
+    };
+    int count = 0;
+
+    for (int k = 0; k < 2; k++) {
+        StructureSaltConfig ssconf;
+        if (!getOverworldFossilSalt(kinds[k].type, tg->tn.g.mc, -1, &ssconf)) {
+            continue;
+        }
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                FossilVariant v;
+                if (!isViableOverworldFossil(chunk_x + dx, chunk_z + dz,
+                                             kinds[k].type, &tg->tn, ssconf, &v)) {
+                    continue;
+                }
+                if (count >= CB_MAX_FOSSILS) {
+                    return count;
+                }
+                out[count++] = (CbFossil) {
+                    .type = kinds[k].name,
+                    .x = v.pos.x,
+                    .y = v.pos.y,
+                    .z = v.pos.z,
+                    .rotation = v.rot,
+                    .fossil_index = v.fossilIndex,
+                    .sx = v.sx,
+                    .sy = v.sy,
+                    .sz = v.sz,
+                    .num_ore_blocks = v.numOreBlocks,
+                };
+            }
+        }
+    }
+    return count;
+}
+
+int cb_is_slime_chunk(uint64_t seed, int chunk_x, int chunk_z)
+{
+    return isSlimeChunk(seed, chunk_x, chunk_z);
 }

@@ -236,6 +236,14 @@ int terrain_java_biome(const TerrainGen *tg, int x, int y, int z)
     return sampleBiomeNoise(&tg->tn.g.bn, NULL, x4, y4, z4, NULL, 0);
 }
 
+void terrain_get_spawn(const TerrainGen *tg, int *x, int *y, int *z)
+{
+    const Pos p = getSpawn(&tg->tn.g);
+    *x = p.x;
+    *z = p.z;
+    *y = terrain_surface_height(tg, p.x, p.z);
+}
+
 /* ---- surface rules ------------------------------------------------------ */
 
 CbSurface cb_surface_for(int biome)

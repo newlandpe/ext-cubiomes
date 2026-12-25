@@ -67,5 +67,6 @@ void terrain_init(TerrainGen *tg, uint64_t seed, int mc);
 void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int chunk_z);
 int terrain_surface_height(const TerrainGen *tg, int x, int z);
 int terrain_java_biome(const TerrainGen *tg, int x, int y, int z);
+void terrain_get_spawn(const TerrainGen *tg, int *x, int *y, int *z);
 
 #endif

@@ -287,6 +287,89 @@ PHP_METHOD(Cubiomes_WorldGenerator, getStructuresForChunk)
     }
 }
 
+PHP_METHOD(Cubiomes_WorldGenerator, getSpawn)
+{
+    ZEND_PARSE_PARAMETERS_NONE();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    int x, y, z;
+    terrain_get_spawn(self->terrain, &x, &y, &z);
+    array_init_size(return_value, 3);
+    add_assoc_long(return_value, "x", x);
+    add_assoc_long(return_value, "y", y);
+    add_assoc_long(return_value, "z", z);
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, isSlimeChunk)
+{
+    zend_long x, z;
+
+    ZEND_PARSE_PARAMETERS_START(2, 2)
+        Z_PARAM_LONG(x)
+        Z_PARAM_LONG(z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (x < -CB_MAX_CHUNK || x >= CB_MAX_CHUNK) {
+        zend_argument_value_error(1, "is out of range");
+        RETURN_THROWS();
+    }
+    if (z < -CB_MAX_CHUNK || z >= CB_MAX_CHUNK) {
+        zend_argument_value_error(2, "is out of range");
+        RETURN_THROWS();
+    }
+    RETURN_BOOL(cb_is_slime_chunk(self->terrain->seed, (int) x, (int) z) != 0);
+}
+
+PHP_METHOD(Cubiomes_WorldGenerator, getFossilsForChunk)
+{
+    zend_long x, z;
+
+    ZEND_PARSE_PARAMETERS_START(2, 2)
+        Z_PARAM_LONG(x)
+        Z_PARAM_LONG(z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    cb_object *self = cb_get_initialized(ZEND_THIS);
+    if (!self) {
+        RETURN_THROWS();
+    }
+    if (x < -CB_MAX_CHUNK || x >= CB_MAX_CHUNK) {
+        zend_argument_value_error(1, "is out of range");
+        RETURN_THROWS();
+    }
+    if (z < -CB_MAX_CHUNK || z >= CB_MAX_CHUNK) {
+        zend_argument_value_error(2, "is out of range");
+        RETURN_THROWS();
+    }
+
+    CbFossil found[CB_MAX_FOSSILS];
+    const int count = cb_find_fossils(self->terrain, (int) x, (int) z, found);
+
+    array_init_size(return_value, count);
+    for (int i = 0; i < count; i++) {
+        zval entry;
+        array_init_size(&entry, 10);
+        add_assoc_string(&entry, "type", found[i].type);
+        add_assoc_long(&entry, "x", found[i].x);
+        add_assoc_long(&entry, "y", found[i].y);
+        add_assoc_long(&entry, "z", found[i].z);
+        add_assoc_long(&entry, "rotation", found[i].rotation);
+        add_assoc_long(&entry, "fossilIndex", found[i].fossil_index);
+        add_assoc_long(&entry, "sx", found[i].sx);
+        add_assoc_long(&entry, "sy", found[i].sy);
+        add_assoc_long(&entry, "sz", found[i].sz);
+        add_assoc_long(&entry, "numOreBlocks", found[i].num_ore_blocks);
+        add_next_index_zval(return_value, &entry);
+    }
+}
+
 PHP_METHOD(Cubiomes_WorldGenerator, javaToBedrockBiome)
 {
     zend_long id;
@@ -325,6 +408,19 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getStructuresForChunk, 0, 2, IS_
     ZEND_ARG_TYPE_INFO(0, chunkZ, IS_LONG, 0)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getSpawn, 0, 0, IS_ARRAY, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_isSlimeChunk, 0, 2, _IS_BOOL, 0)
+    ZEND_ARG_TYPE_INFO(0, chunkX, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, chunkZ, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_getFossilsForChunk, 0, 2, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, chunkX, IS_LONG, 0)
+    ZEND_ARG_TYPE_INFO(0, chunkZ, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_javaToBedrockBiome, 0, 1, IS_LONG, 0)
     ZEND_ARG_TYPE_INFO(0, javaBiomeId, IS_LONG, 0)
 ZEND_END_ARG_INFO()
@@ -335,6 +431,9 @@ static const zend_function_entry cb_methods[] = {
     PHP_ME(Cubiomes_WorldGenerator, getJavaBiomeAt, arginfo_getJavaBiomeAt, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, getSurfaceHeight, arginfo_getSurfaceHeight, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, getStructuresForChunk, arginfo_getStructuresForChunk, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, getSpawn, arginfo_getSpawn, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, isSlimeChunk, arginfo_isSlimeChunk, ZEND_ACC_PUBLIC)
+    PHP_ME(Cubiomes_WorldGenerator, getFossilsForChunk, arginfo_getFossilsForChunk, ZEND_ACC_PUBLIC)
     PHP_ME(Cubiomes_WorldGenerator, javaToBedrockBiome, arginfo_javaToBedrockBiome, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_FE_END
 };

@@ -105,4 +105,26 @@ for($i = 0; $i < 3000; ++$i){
 }
 check(memory_get_usage() - $before < 4096, "no memory growth over 3000 queries");
 
+echo "-- Spawn, slime chunks and fossils\n";
+$spawn = $gen->getSpawn();
+check(is_int($spawn["x"]) && is_int($spawn["y"]) && is_int($spawn["z"]) && $spawn["y"] >= -64 && $spawn["y"] < 320,
+	"getSpawn() returns valid coordinates ({$spawn["x"]}, {$spawn["y"]}, {$spawn["z"]})");
+$slimeCount = 0;
+for($cx = 0; $cx < 20; ++$cx){
+	for($cz = 0; $cz < 20; ++$cz){
+		$slimeCount += $gen->isSlimeChunk($cx, $cz) ? 1 : 0;
+	}
+}
+check($slimeCount > 15 && $slimeCount < 75, "$slimeCount/400 slime chunks (~10%)");
+$fossilTypes = [];
+for($cx = -400; $cx <= 400 && count($fossilTypes) < 2; $cx += 3){
+	for($cz = -400; $cz <= 400 && count($fossilTypes) < 2; $cz += 3){
+		foreach($gen->getFossilsForChunk($cx, $cz) as $f){
+			$fossilTypes[$f["type"]] = $f;
+		}
+	}
+}
+check(isset($fossilTypes["coal_fossil"]) && isset($fossilTypes["diamond_fossil"]),
+	"both coal_fossil and diamond_fossil found via cubiomes");
+
 finish();

@@ -70,6 +70,17 @@ final class WorldGenerator{
 	public function getStructuresForChunk(int $chunkX, int $chunkZ) : array{
 	}
 
+	/** @return array{x: int, y: int, z: int} */
+	public function getSpawn() : array{
+	}
+
+	public function isSlimeChunk(int $chunkX, int $chunkZ) : bool{
+	}
+
+	/** @return list<array{type: string, x: int, y: int, z: int, rotation: int, fossilIndex: int, sx: int, sy: int, sz: int, numOreBlocks: int}> */
+	public function getFossilsForChunk(int $chunkX, int $chunkZ) : array{
+	}
+
 	public static function javaToBedrockBiome(int $javaBiomeId) : int{
 	}
 }

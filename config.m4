@@ -16,9 +16,15 @@ if test "$PHP_CUBIOMES" != "no"; then
   PHP_NEW_EXTENSION(cubiomes,
     php_cubiomes.c chunk_packer.c terrain_gen.c features.c structures.c \
     cubiomes/noise.c cubiomes/biomes.c cubiomes/layers.c \
-    cubiomes/biomenoise.c cubiomes/generator.c cubiomes/finders.c,
+    cubiomes/biomenoise.c cubiomes/generator.c cubiomes/finders.c \
+    cubiomes/terrainnoise.c cubiomes/carver.c cubiomes/sin.c \
+    cubiomes/xrms.c cubiomes/util.c \
+    cubiomes/features/abandoned_camp.c cubiomes/features/end_city.c \
+    cubiomes/features/fortress.c cubiomes/features/mineshaft.c \
+    cubiomes/features/ocean_ruin.c cubiomes/features/stronghold.c,
     $ext_shared,, $CUBIOMES_CFLAGS)
 
   PHP_ADD_BUILD_DIR($ext_builddir/cubiomes)
+  PHP_ADD_BUILD_DIR($ext_builddir/cubiomes/features)
   PHP_ADD_EXTENSION_DEP(cubiomes, chunkutils2)
 fi

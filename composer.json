@@ -3,15 +3,7 @@
     "description": "Native PHP extension for Minecraft terrain and biome generation, backed by Cubiomes.",
     "type": "php-ext",
     "license": "LicenseRef-CSSM-Unlimited-2.0 AND MIT",
-    "keywords": [
-        "minecraft",
-        "cubiomes",
-        "terrain",
-        "biome",
-        "world-generator",
-        "php-extension",
-        "pocketmine"
-    ],
+    "keywords": ["minecraft", "cubiomes", "terrain", "biome", "world-generator", "php-extension", "pocketmine"],
     "authors": [
         {
             "name": "Serhii Cherneha",

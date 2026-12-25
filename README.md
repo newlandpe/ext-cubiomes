@@ -81,15 +81,15 @@ stone or deepslate is left in place). Trees: `{oak,birch,spruce,jungle,acacia,da
 and `_leaves`. Plants: `short_grass fern poppy dandelion sugar_cane cactus dead_bush`.
 Missing tree or plant keys disable the corresponding feature.
 
-## Tests
+                                                                            ## Tests
 
 ```bash
-php -d extension=./modules/cubiomes.so tests/test_gen.php       # PM_SRC=... checks BiomeIds
-php -d extension=./modules/cubiomes.so tests/test_threads.php   # requires pmmpthread
-php -d extension=./modules/cubiomes.so tests/test_features.php  # ores, trees, plants
+php -d extension=./modules/cubiomes.so tests/test_gen.php                   # PM_SRC=... checks BiomeIds
+php -d extension=./modules/cubiomes.so tests/test_threads.php               # requires pmmpthread
+php -d extension=./modules/cubiomes.so tests/test_features.php              # ores, trees, plants
 php -d extension=./modules/cubiomes.so tests/test_structures.php
-PM_SRC=... php -d extension=./modules/cubiomes.so tests/test_plugin.php   # parser and placement
-tests/server/run.sh <php> <PocketMine-MP.phar>                  # real server
+PM_SRC=... php -d extension=./modules/cubiomes.so tests/test_plugin.php     # parser and placement
+tests/server/run.sh <php> <PocketMine-MP.phar>                              # real server
 ```
 
 ## Exact and approximate behavior

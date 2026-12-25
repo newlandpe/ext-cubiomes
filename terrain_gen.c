@@ -346,7 +346,24 @@ static void fill_column(const TerrainGen *tg, uint8_t *col, const uint8_t *solid
 
 /* ---- carvers ------------------------------------------------------------ */
 
-static void apply_carvers(const TerrainGen *tg, TerrainChunk *out,
+/* Water fills y in (height, CB_SEA_LEVEL]. Avoid carving any block with water
+ * directly above or horizontally adjacent so static water never hangs in air,
+ * without creating an abrupt vertical wall under shorelines. */
+static int touches_water(const TerrainGen *tg, CbArea *area, int lx, int y, int lz)
+{
+    if (y > CB_SEA_LEVEL) {
+        return 0;
+    }
+    if (y < CB_SEA_LEVEL && y + 1 > cb_area_height(tg, area, lx, lz)) {
+        return 1;
+    }
+    return y > cb_area_height(tg, area, lx - 1, lz)
+        || y > cb_area_height(tg, area, lx + 1, lz)
+        || y > cb_area_height(tg, area, lx, lz - 1)
+        || y > cb_area_height(tg, area, lx, lz + 1);
+}
+
+static void apply_carvers(const TerrainGen *tg, TerrainChunk *out, CbArea *area,
                           const int heights[16][16], int chunk_x, int chunk_z)
 {
     if (!tg->has_cave && !tg->has_extra_cave && !tg->has_canyon) {
@@ -380,9 +397,9 @@ static void apply_carvers(const TerrainGen *tg, TerrainChunk *out,
             continue;
         }
         const int h = heights[lx][lz];
-        /* Preserve a seabed lid under water and keep the top surface block
-         * aligned with getSurfaceHeight(), snow, border trees and structures. */
-        if (h < CB_SEA_LEVEL ? (p.y > h - 6) : (p.y >= h)) {
+        /* Keep the top surface block aligned with getSurfaceHeight(), snow,
+         * border trees and structures, and never expose static water directly. */
+        if (p.y >= h || touches_water(tg, area, lx, p.y, lz)) {
             continue;
         }
         uint8_t *b = &out->blocks[CB_COLUMN_INDEX(lx, lz) + p.y - CB_MIN_Y];
@@ -473,7 +490,7 @@ void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int 
         }
     }
 
-    apply_carvers(tg, out, heights, chunk_x, chunk_z);
+    apply_carvers(tg, out, &area, heights, chunk_x, chunk_z);
     cb_place_ores(tg, out, &area);
     cb_place_trees(tg, out, &area);
     cb_place_plants(tg, out, &area);

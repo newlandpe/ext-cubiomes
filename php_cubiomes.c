@@ -164,7 +164,7 @@ PHP_METHOD(Cubiomes_WorldGenerator, __construct)
         RETURN_THROWS();
     }
     if (mc < MC_1_18 || mc > MC_NEWEST) {
-        zend_argument_value_error(3, "must be between MC_1_18 (%d) and MC_1_21 (%d)",
+        zend_argument_value_error(3, "must be between MC_1_18 (%d) and MC_NEWEST (%d)",
                                   (int) MC_1_18, (int) MC_NEWEST);
         RETURN_THROWS();
     }
@@ -341,7 +341,10 @@ static PHP_MINIT_FUNCTION(cubiomes)
     static const struct { const char *name; int value; } versions[] = {
         {"MC_1_18", MC_1_18}, {"MC_1_19_2", MC_1_19_2}, {"MC_1_19", MC_1_19},
         {"MC_1_20", MC_1_20}, {"MC_1_21_1", MC_1_21_1}, {"MC_1_21_3", MC_1_21_3},
-        {"MC_1_21", MC_1_21},
+        {"MC_1_21_4", MC_1_21_4}, {"MC_1_21_5", MC_1_21_5}, {"MC_1_21_6", MC_1_21_6},
+        {"MC_1_21_9", MC_1_21_9}, {"MC_1_21_11", MC_1_21_11}, {"MC_1_21", MC_1_21},
+        {"MC_26_1", MC_26_1}, {"MC_26_2", MC_26_2}, {"MC_26_3", MC_26_3},
+        {"MC_26_4", MC_26_4}, {"MC_NEWEST", MC_NEWEST},
     };
     zend_class_entry ce;
 

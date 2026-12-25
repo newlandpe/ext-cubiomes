@@ -53,6 +53,7 @@ static const uint16_t JAVA_TO_BEDROCK_BIOME[256] = {
     B(frozen_peaks, 183), B(stony_peaks, 189),
     B(deep_dark, 190), B(mangrove_swamp, 191), B(cherry_grove, 192),
     B(pale_garden, 193),
+    B(sulfur_caves, 188), B(dappled_forest, 4), B(ice_caves, 12),
 };
 
 #undef B

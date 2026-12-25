@@ -15,7 +15,17 @@ const MC_1_19 = 24;
 const MC_1_20 = 25;
 const MC_1_21_1 = 26;
 const MC_1_21_3 = 27;
-const MC_1_21 = 28;
+const MC_1_21_4 = 28;
+const MC_1_21_5 = 29;
+const MC_1_21_6 = 30;
+const MC_1_21_9 = 31;
+const MC_1_21_11 = 32;
+const MC_1_21 = 32;
+const MC_26_1 = 33;
+const MC_26_2 = 34;
+const MC_26_3 = 35;
+const MC_26_4 = 36;
+const MC_NEWEST = 36;
 
 /** Native Cubiomes world generator. Requires ext-cubiomes at runtime. */
 final class WorldGenerator{
@@ -25,7 +35,17 @@ final class WorldGenerator{
 	public const MC_1_20 = 25;
 	public const MC_1_21_1 = 26;
 	public const MC_1_21_3 = 27;
-	public const MC_1_21 = 28;
+	public const MC_1_21_4 = 28;
+	public const MC_1_21_5 = 29;
+	public const MC_1_21_6 = 30;
+	public const MC_1_21_9 = 31;
+	public const MC_1_21_11 = 32;
+	public const MC_1_21 = 32;
+	public const MC_26_1 = 33;
+	public const MC_26_2 = 34;
+	public const MC_26_3 = 35;
+	public const MC_26_4 = 36;
+	public const MC_NEWEST = 36;
 
 	/** @param array<string, int> $blockStateMap */
 	public function __construct(int $seed, array $blockStateMap, int $mcVersion = self::MC_1_21){

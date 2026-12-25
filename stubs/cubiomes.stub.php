@@ -139,7 +139,7 @@ final class WorldGenerator{
 	}
 
 	/**
-	 * @return list<array{item: string, count: int, enchantments: list<array{id: string, level: int}>}>
+	 * @return list<array{item: string, count: int, enchantments: list<array{id: string, level: int}>, effect: ?array{id: string, duration: int}}>
 	 */
 	public static function generateLoot(string $lootTable, int $lootSeed, int $mcVersion = self::MC_1_21) : array{
 	}

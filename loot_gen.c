@@ -98,6 +98,14 @@ const char *cb_enchantment_name(int ench)
     }
 }
 
+const char *cb_mob_effect_name(int effect)
+{
+    if (effect < 0 || effect >= EFFECT_NUM) {
+        return NULL;
+    }
+    return MOB_EFFECTS[effect].effect_name;
+}
+
 int cb_generate_loot(const char *table_name, uint64_t loot_seed, int mc,
                      const LootTableContext **out_ctx, LootTableState *out_state)
 {

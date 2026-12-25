@@ -44,6 +44,24 @@ for($s = 1; $s <= 20 && !$foundBook; ++$s){
 }
 check($foundBook, "enchanted loot decoded with valid id and level");
 
+$foundPotionEffect = $foundStewEffect = $foundNullEffect = false;
+for($s = 1; $s <= 30; ++$s){
+	foreach(WorldGenerator::generateLoot("chests/buried_treasure", $s) as $stack){
+		if($stack["effect"] === null){
+			$foundNullEffect = true;
+		}elseif($stack["item"] === "minecraft:potion"){
+			$foundPotionEffect = is_string($stack["effect"]["id"]) && $stack["effect"]["duration"] > 0;
+		}
+	}
+	foreach(WorldGenerator::generateLoot("chests/shipwreck_supply", $s) as $stack){
+		if($stack["item"] === "minecraft:suspicious_stew" && $stack["effect"] !== null){
+			$foundStewEffect = is_string($stack["effect"]["id"]) && $stack["effect"]["duration"] > 0;
+		}
+	}
+}
+check($foundNullEffect && $foundPotionEffect, "buried_treasure includes potion effect metadata and null for plain items");
+check($foundStewEffect, "shipwreck_supply includes suspicious_stew effect metadata");
+
 foreach([
 	["chests/does_not_exist", 1, Cubiomes\MC_1_21],
 	["chests/buried_treasure", 1, 9999],

@@ -668,7 +668,7 @@ PHP_METHOD(Cubiomes_WorldGenerator, generateLoot)
             continue;
         }
         zval stack, enchs;
-        array_init_size(&stack, 3);
+        array_init_size(&stack, 4);
         add_assoc_string(&stack, "item", item_name);
         add_assoc_long(&stack, "count", item->count);
 
@@ -681,6 +681,17 @@ PHP_METHOD(Cubiomes_WorldGenerator, generateLoot)
             add_next_index_zval(&enchs, &ee);
         }
         add_assoc_zval(&stack, "enchantments", &enchs);
+
+        const char *effect_name = cb_mob_effect_name(item->mob_effect.effect);
+        if (effect_name != NULL) {
+            zval eff;
+            array_init_size(&eff, 2);
+            add_assoc_string(&eff, "id", effect_name);
+            add_assoc_long(&eff, "duration", item->mob_effect.duration);
+            add_assoc_zval(&stack, "effect", &eff);
+        } else {
+            add_assoc_null(&stack, "effect");
+        }
         add_next_index_zval(return_value, &stack);
     }
 }

@@ -11,6 +11,7 @@
 
 void cb_loot_minit(void);
 const char *cb_enchantment_name(int ench);
+const char *cb_mob_effect_name(int effect);
 int cb_generate_loot(const char *table_name, uint64_t loot_seed, int mc,
                      const LootTableContext **out_ctx, LootTableState *out_state);
 

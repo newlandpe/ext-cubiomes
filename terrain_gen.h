@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 
+#include "cubiomes/carver.h"
 #include "cubiomes/terrainnoise.h"
 
 #define CB_MIN_Y       (-64)
@@ -47,6 +48,9 @@ typedef enum {
 typedef struct {
     TerrainNoise tn;        /* embeds Generator g; self-referential: never memcpy */
     uint64_t seed;
+    CaveCarverConfig cave_cfg, extra_cave_cfg;
+    CanyonCarverConfig canyon_cfg;
+    int has_cave, has_extra_cave, has_canyon;
 } TerrainGen;
 
 /* Per-chunk scratch and output buffers. */

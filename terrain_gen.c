@@ -23,6 +23,9 @@ void terrain_init(TerrainGen *tg, uint64_t seed, int mc)
     tg->seed = seed;
     setupTerrainNoise(&tg->tn, mc, 0);
     initTerrainNoise(&tg->tn, seed, DIM_OVERWORLD);
+    tg->has_cave = getCaveCarverConfig(CAVE_CARVER, mc, -1, &tg->cave_cfg);
+    tg->has_extra_cave = getCaveCarverConfig(CAVE_EXTRA_UNDERGROUND_CARVER, mc, -1, &tg->extra_cave_cfg);
+    tg->has_canyon = getCanyonCarverConfig(CANYON_CARVER, mc, &tg->canyon_cfg);
 }
 
 /* ---- density helpers ---------------------------------------------------- */
@@ -339,6 +342,57 @@ static void fill_column(const TerrainGen *tg, uint8_t *col, const uint8_t *solid
     }
 }
 
+/* ---- carvers ------------------------------------------------------------ */
+
+static void apply_carvers(const TerrainGen *tg, TerrainChunk *out,
+                          const int heights[16][16], int chunk_x, int chunk_z)
+{
+    if (!tg->has_cave && !tg->has_extra_cave && !tg->has_canyon) {
+        return;
+    }
+    const int bx = chunk_x * 16, bz = chunk_z * 16;
+    int dummy_biomes[17][17];
+    Pos3List carved;
+    memset(dummy_biomes, 0, sizeof(dummy_biomes));
+    createPos3List(&carved, 1024);
+
+    if (tg->has_cave) {
+        carveCave(tg->seed, tg->tn.g.mc, chunk_x, chunk_z,
+                  &tg->cave_cfg, CAVE_CARVER, dummy_biomes, &carved);
+    }
+    if (tg->has_extra_cave) {
+        carveCave(tg->seed, tg->tn.g.mc, chunk_x, chunk_z,
+                  &tg->extra_cave_cfg, CAVE_EXTRA_UNDERGROUND_CARVER, dummy_biomes, &carved);
+    }
+    if (tg->has_canyon) {
+        carveCanyon(tg->seed, tg->tn.g.mc, chunk_x, chunk_z,
+                    &tg->canyon_cfg, CANYON_CARVER, dummy_biomes, &carved);
+    }
+
+    for (int i = 0; i < carved.size; i++) {
+        const Pos3 p = carved.pos3s[i];
+        const int lx = p.x - bx;
+        const int lz = p.z - bz;
+        if (lx < 0 || lx >= 16 || lz < 0 || lz >= 16
+            || p.y <= CB_BEDROCK_TOP || p.y >= CB_MIN_Y + CB_HEIGHT) {
+            continue;
+        }
+        const int h = heights[lx][lz];
+        /* Preserve a seabed lid under water and keep the top surface block
+         * aligned with getSurfaceHeight(), snow, border trees and structures. */
+        if (h < CB_SEA_LEVEL ? (p.y > h - 6) : (p.y >= h)) {
+            continue;
+        }
+        uint8_t *b = &out->blocks[CB_COLUMN_INDEX(lx, lz) + p.y - CB_MIN_Y];
+        if (*b == CB_AIR || *b == CB_LAVA || *b == CB_WATER || *b == CB_ICE || *b == CB_BEDROCK) {
+            continue;
+        }
+        *b = p.y <= LAVA_LEVEL ? CB_LAVA : CB_AIR;
+    }
+
+    freePos3List(&carved);
+}
+
 /* ---- chunk -------------------------------------------------------------- */
 
 void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int chunk_z)
@@ -413,6 +467,7 @@ void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int 
         }
     }
 
+    apply_carvers(tg, out, heights, chunk_x, chunk_z);
     cb_place_ores(tg, out, &area);
     cb_place_trees(tg, out, &area);
     cb_place_plants(tg, out, &area);

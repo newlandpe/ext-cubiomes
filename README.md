@@ -19,12 +19,9 @@ Release archives of `pmmp/PHP-Binaries` (php-build-524) do not include `include/
 
 In the server's `php.ini`: `extension=cubiomes`.
 
-## Plugin
+## PocketMine-MP plugin
 
-```bash
-php -d phar.readonly=0 tools/build_phar.php plugin CubiomesGenerator.phar
-```
-
+Plugin source and integration tests are maintained in [CubiomesGenerator](https://github.com/newlandpe/CubiomesGenerator).
 In `server.properties`, set `level-type=cubiomes`. Generator options: empty, `1.18`, `1.19`, `1.20`, or `1.21`.
 
 ## Vanilla structures
@@ -88,9 +85,9 @@ php -d extension=./modules/cubiomes.so tests/test_gen.php                   # PM
 php -d extension=./modules/cubiomes.so tests/test_threads.php               # requires pmmpthread
 php -d extension=./modules/cubiomes.so tests/test_features.php              # ores, trees, plants
 php -d extension=./modules/cubiomes.so tests/test_structures.php
-PM_SRC=... php -d extension=./modules/cubiomes.so tests/test_plugin.php     # parser and placement
-tests/server/run.sh <php> <PocketMine-MP.phar>                              # real server
 ```
+
+PocketMine plugin tests and the real-server harness live in [CubiomesGenerator](https://github.com/newlandpe/CubiomesGenerator).
 
 ## Exact and approximate behavior
 

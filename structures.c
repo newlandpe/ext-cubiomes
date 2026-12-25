@@ -8,28 +8,36 @@
  * of its start chunk; must cover the plugin's assembly limits */
 static const struct {
     int kind;
+    int dim;
     int reach;
     const char *name;
 } CB_STRUCTURE_KINDS[] = {
-    {Village,         96, "village"},
-    {Outpost,         48, "pillager_outpost"},
-    {Ancient_City,   128, "ancient_city"},
-    {Trail_Ruins,     80, "trail_ruins"},
-    {Mansion,         96, "mansion"},
-    {Igloo,           32, "igloo"},
-    {Shipwreck,       48, "shipwreck"},
-    {Ocean_Ruin,      48, "ocean_ruin"},
-    {Ruined_Portal,   32, "ruined_portal"},
-    {Desert_Pyramid,  32, "desert_pyramid"},
-    {Jungle_Temple,   32, "jungle_temple"},
-    {Swamp_Hut,       32, "swamp_hut"},
-    {Monument,        48, "monument"},
-    {Treasure,        16, "buried_treasure"},
-    {Mineshaft,       96, "mineshaft"},
-    {Desert_Well,     16, "desert_well"},
-    {Geode,           16, "geode"},
-    {Trial_Chambers,  96, "trial_chambers"},
-    {Abandoned_Camp,  32, "abandoned_camp"},
+    {Village,         DIM_OVERWORLD,  96, "village"},
+    {Outpost,         DIM_OVERWORLD,  48, "pillager_outpost"},
+    {Ancient_City,    DIM_OVERWORLD, 128, "ancient_city"},
+    {Trail_Ruins,     DIM_OVERWORLD,  80, "trail_ruins"},
+    {Mansion,         DIM_OVERWORLD,  96, "mansion"},
+    {Igloo,           DIM_OVERWORLD,  32, "igloo"},
+    {Shipwreck,       DIM_OVERWORLD,  48, "shipwreck"},
+    {Ocean_Ruin,      DIM_OVERWORLD,  48, "ocean_ruin"},
+    {Ruined_Portal,   DIM_OVERWORLD,  32, "ruined_portal"},
+    {Desert_Pyramid,  DIM_OVERWORLD,  32, "desert_pyramid"},
+    {Jungle_Temple,   DIM_OVERWORLD,  32, "jungle_temple"},
+    {Swamp_Hut,       DIM_OVERWORLD,  32, "swamp_hut"},
+    {Monument,        DIM_OVERWORLD,  48, "monument"},
+    {Treasure,        DIM_OVERWORLD,  16, "buried_treasure"},
+    {Mineshaft,       DIM_OVERWORLD,  96, "mineshaft"},
+    {Desert_Well,     DIM_OVERWORLD,  16, "desert_well"},
+    {Geode,           DIM_OVERWORLD,  16, "geode"},
+    {Trial_Chambers,  DIM_OVERWORLD,  96, "trial_chambers"},
+    {Abandoned_Camp,  DIM_OVERWORLD,  32, "abandoned_camp"},
+    {Fortress,        DIM_NETHER,     96, "fortress"},
+    {Bastion,         DIM_NETHER,     64, "bastion"},
+    {Nether_Fossil,   DIM_NETHER,     16, "nether_fossil"},
+    {Ruined_Portal_N, DIM_NETHER,     32, "ruined_portal_n"},
+    {End_City,        DIM_END,        96, "end_city"},
+    {End_Gateway,     DIM_END,        16, "end_gateway"},
+    {End_Island,      DIM_END,        32, "end_island"},
 };
 
 static const struct {
@@ -80,6 +88,9 @@ int cb_find_structures(const TerrainGen *tg, int chunk_x, int chunk_z,
     int count = 0;
 
     for (size_t i = 0; i < sizeof(CB_STRUCTURE_KINDS) / sizeof(*CB_STRUCTURE_KINDS); i++) {
+        if (CB_STRUCTURE_KINDS[i].dim != tg->dim) {
+            continue;
+        }
         const int kind = CB_STRUCTURE_KINDS[i].kind;
         const int reach = CB_STRUCTURE_KINDS[i].reach + 8;
         StructureConfig sc;

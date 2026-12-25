@@ -41,6 +41,9 @@ static const char *const CB_BLOCK_KEYS[CB_BLOCK_COUNT] = {
     "dark_oak_log", "dark_oak_leaves", "cherry_log", "cherry_leaves",
     "mangrove_log", "mangrove_leaves",
     "short_grass", "fern", "poppy", "dandelion", "sugar_cane", "cactus", "dead_bush",
+    "netherrack", "soul_sand", "soul_soil", "basalt", "blackstone",
+    "crimson_nylium", "warped_nylium", "magma",
+    "nether_quartz_ore", "nether_gold_ore", "ancient_debris", "end_stone",
 };
 
 /* fallback for each optional key; always refers to an earlier entry.
@@ -59,6 +62,12 @@ static const uint8_t CB_FALLBACK[CB_BLOCK_COUNT] = {
     ORE(COAL), ORE(IRON), ORE(GOLD), ORE(DIAMOND), ORE(REDSTONE), ORE(LAPIS),
     ORE(COPPER), ORE(EMERALD),
 #undef ORE
+    [CB_NETHERRACK] = CB_STONE,       [CB_SOUL_SAND] = CB_SAND,
+    [CB_SOUL_SOIL] = CB_DIRT,         [CB_BASALT] = CB_DEEPSLATE,
+    [CB_BLACKSTONE] = CB_DEEPSLATE,   [CB_CRIMSON_NYLIUM] = CB_NETHERRACK,
+    [CB_WARPED_NYLIUM] = CB_NETHERRACK, [CB_MAGMA] = CB_NETHERRACK,
+    [CB_NETHER_QUARTZ_ORE] = CB_NETHERRACK, [CB_NETHER_GOLD_ORE] = CB_NETHERRACK,
+    [CB_ANCIENT_DEBRIS] = CB_NETHERRACK, [CB_END_STONE] = CB_STONE,
 };
 
 typedef struct {
@@ -152,14 +161,15 @@ static zend_result cb_read_block_map(HashTable *map, uint32_t *ids)
 
 PHP_METHOD(Cubiomes_WorldGenerator, __construct)
 {
-    zend_long seed, mc = MC_1_21;
+    zend_long seed, mc = MC_1_21, dim = DIM_OVERWORLD;
     HashTable *map;
 
-    ZEND_PARSE_PARAMETERS_START(2, 3)
+    ZEND_PARSE_PARAMETERS_START(2, 4)
         Z_PARAM_LONG(seed)
         Z_PARAM_ARRAY_HT(map)
         Z_PARAM_OPTIONAL
         Z_PARAM_LONG(mc)
+        Z_PARAM_LONG(dim)
     ZEND_PARSE_PARAMETERS_END();
 
     cb_object *self = cb_from_obj(Z_OBJ_P(ZEND_THIS));
@@ -167,9 +177,14 @@ PHP_METHOD(Cubiomes_WorldGenerator, __construct)
         zend_throw_error(NULL, "Cubiomes\\WorldGenerator is already constructed");
         RETURN_THROWS();
     }
-    if (mc < MC_1_18 || mc > MC_NEWEST) {
-        zend_argument_value_error(3, "must be between MC_1_18 (%d) and MC_NEWEST (%d)",
-                                  (int) MC_1_18, (int) MC_NEWEST);
+    if (mc < MC_1_13 || mc > MC_NEWEST) {
+        zend_argument_value_error(3, "must be between MC_1_13 (%d) and MC_NEWEST (%d)",
+                                  (int) MC_1_13, (int) MC_NEWEST);
+        RETURN_THROWS();
+    }
+    if (dim != DIM_OVERWORLD && dim != DIM_NETHER && dim != DIM_END) {
+        zend_argument_value_error(4, "must be DIM_NETHER (%d), DIM_OVERWORLD (%d), or DIM_END (%d)",
+                                  (int) DIM_NETHER, (int) DIM_OVERWORLD, (int) DIM_END);
         RETURN_THROWS();
     }
     if (cb_read_block_map(map, self->state_ids) == FAILURE) {
@@ -179,7 +194,7 @@ PHP_METHOD(Cubiomes_WorldGenerator, __construct)
     self->chunk = emalloc(sizeof(TerrainChunk));
     self->terrain = emalloc(sizeof(TerrainGen));
     memset(self->terrain, 0, sizeof(TerrainGen));
-    terrain_init(self->terrain, (uint64_t) seed, (int) mc);
+    terrain_init(self->terrain, (uint64_t) seed, (int) mc, (int) dim);
 }
 
 PHP_METHOD(Cubiomes_WorldGenerator, generateChunk)
@@ -225,7 +240,7 @@ PHP_METHOD(Cubiomes_WorldGenerator, getJavaBiomeAt)
         RETURN_THROWS();
     }
     if (x < -CB_MAX_BLOCK || x >= CB_MAX_BLOCK || z < -CB_MAX_BLOCK || z >= CB_MAX_BLOCK
-        || y < CB_MIN_Y || y >= CB_MIN_Y + CB_HEIGHT) {
+        || y < self->terrain->min_y || y >= self->terrain->min_y + self->terrain->height) {
         zend_value_error("Coordinates are out of range");
         RETURN_THROWS();
     }
@@ -578,6 +593,7 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_construct, 0, 0, 2)
     ZEND_ARG_TYPE_INFO(0, seed, IS_LONG, 0)
     ZEND_ARG_TYPE_INFO(0, blockStateMap, IS_ARRAY, 0)
     ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, mcVersion, IS_LONG, 0, "Cubiomes\\MC_1_21")
+    ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, dimension, IS_LONG, 0, "Cubiomes\\DIM_OVERWORLD")
 ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_generateChunk, 0, 2, IS_ARRAY, 0)
@@ -661,12 +677,15 @@ static const zend_function_entry cb_methods[] = {
 static PHP_MINIT_FUNCTION(cubiomes)
 {
     static const struct { const char *name; int value; } versions[] = {
+        {"MC_1_13", MC_1_13}, {"MC_1_14", MC_1_14}, {"MC_1_15", MC_1_15},
+        {"MC_1_16_1", MC_1_16_1}, {"MC_1_16", MC_1_16}, {"MC_1_17", MC_1_17},
         {"MC_1_18", MC_1_18}, {"MC_1_19_2", MC_1_19_2}, {"MC_1_19", MC_1_19},
         {"MC_1_20", MC_1_20}, {"MC_1_21_1", MC_1_21_1}, {"MC_1_21_3", MC_1_21_3},
         {"MC_1_21_4", MC_1_21_4}, {"MC_1_21_5", MC_1_21_5}, {"MC_1_21_6", MC_1_21_6},
         {"MC_1_21_9", MC_1_21_9}, {"MC_1_21_11", MC_1_21_11}, {"MC_1_21", MC_1_21},
         {"MC_26_1", MC_26_1}, {"MC_26_2", MC_26_2}, {"MC_26_3", MC_26_3},
         {"MC_26_4", MC_26_4}, {"MC_NEWEST", MC_NEWEST},
+        {"DIM_NETHER", DIM_NETHER}, {"DIM_OVERWORLD", DIM_OVERWORLD}, {"DIM_END", DIM_END},
     };
     zend_class_entry ce;
 

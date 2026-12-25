@@ -38,7 +38,10 @@ function blockMap() : array{
 	foreach(["oak", "birch", "spruce", "jungle", "acacia", "dark_oak", "cherry", "mangrove"] as $wood){
 		array_push($names, "{$wood}_log", "{$wood}_leaves");
 	}
-	array_push($names, "short_grass", "fern", "poppy", "dandelion", "sugar_cane", "cactus", "dead_bush");
+	array_push($names, "short_grass", "fern", "poppy", "dandelion", "sugar_cane", "cactus", "dead_bush",
+		"netherrack", "soul_sand", "soul_soil", "basalt", "blackstone",
+		"crimson_nylium", "warped_nylium", "magma",
+		"nether_quartz_ore", "nether_gold_ore", "ancient_debris", "end_stone");
 	$map = [];
 	foreach($names as $i => $n){
 		$map[$n] = 1000 + $i * 7;

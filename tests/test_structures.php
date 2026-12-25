@@ -150,4 +150,27 @@ $shPieces = $gen->getStructurePieces("stronghold", $strongholds[0]["x"], $strong
 check($shPieces !== [], "stronghold returned " . count($shPieces) . " piece(s)");
 check($gen->getStructureVariant("unknown_type", 0, 0) === null, "unknown variant returns null");
 
+echo "-- Nether and End structures\n";
+$netherGen = new WorldGenerator(12345, $map, Cubiomes\MC_1_21, Cubiomes\DIM_NETHER);
+$nTypes = [];
+for($cx = -60; $cx <= 60; $cx += 4){
+	for($cz = -60; $cz <= 60; $cz += 4){
+		foreach($netherGen->getStructuresForChunk($cx, $cz) as $s){
+			$nTypes[$s["type"]] = $s;
+		}
+	}
+}
+check(isset($nTypes["fortress"]) && isset($nTypes["bastion"]), "Nether fortress and bastion found");
+
+$endGen = new WorldGenerator(12345, $map, Cubiomes\MC_1_21, Cubiomes\DIM_END);
+$eTypes = [];
+for($cx = -100; $cx <= 100 && !isset($eTypes["end_city"]); $cx += 4){
+	for($cz = -100; $cz <= 100 && !isset($eTypes["end_city"]); $cz += 4){
+		foreach($endGen->getStructuresForChunk($cx, $cz) as $s){
+			$eTypes[$s["type"]] = $s;
+		}
+	}
+}
+check(isset($eTypes["end_city"]), "End city found");
+
 finish();

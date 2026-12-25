@@ -9,6 +9,12 @@
 
 namespace Cubiomes;
 
+const MC_1_13 = 16;
+const MC_1_14 = 17;
+const MC_1_15 = 18;
+const MC_1_16_1 = 19;
+const MC_1_16 = 20;
+const MC_1_17 = 21;
 const MC_1_18 = 22;
 const MC_1_19_2 = 23;
 const MC_1_19 = 24;
@@ -27,8 +33,18 @@ const MC_26_3 = 35;
 const MC_26_4 = 36;
 const MC_NEWEST = 36;
 
+const DIM_NETHER = -1;
+const DIM_OVERWORLD = 0;
+const DIM_END = 1;
+
 /** Native Cubiomes world generator. Requires ext-cubiomes at runtime. */
 final class WorldGenerator{
+	public const MC_1_13 = 16;
+	public const MC_1_14 = 17;
+	public const MC_1_15 = 18;
+	public const MC_1_16_1 = 19;
+	public const MC_1_16 = 20;
+	public const MC_1_17 = 21;
 	public const MC_1_18 = 22;
 	public const MC_1_19_2 = 23;
 	public const MC_1_19 = 24;
@@ -47,8 +63,12 @@ final class WorldGenerator{
 	public const MC_26_4 = 36;
 	public const MC_NEWEST = 36;
 
+	public const DIM_NETHER = -1;
+	public const DIM_OVERWORLD = 0;
+	public const DIM_END = 1;
+
 	/** @param array<string, int> $blockStateMap */
-	public function __construct(int $seed, array $blockStateMap, int $mcVersion = self::MC_1_21){
+	public function __construct(int $seed, array $blockStateMap, int $mcVersion = self::MC_1_21, int $dimension = self::DIM_OVERWORLD){
 	}
 
 	/**

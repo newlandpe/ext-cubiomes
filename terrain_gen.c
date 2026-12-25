@@ -1,34 +1,64 @@
 /*
- * 1.18+ Overworld terrain driven by xpple/cubiomes TerrainNoise.
+ * Terrain driven by xpple/cubiomes TerrainNoise across Overworld (1.13+),
+ * Nether, and End.
  *
- * Terrain shape and noise caves (cheese, spaghetti 2D/3D, noodle, pillars,
- * entrances) come directly from the vanilla 3D density function implemented in
- * cubiomes/terrainnoise.c. Aquifers (simplified to sea-level water and lava
- * below LAVA_LEVEL) and surface rules are this extension's own approximation.
+ * For 1.18+ Overworld, terrain shape and noise caves come directly from the
+ * vanilla 3D density function in cubiomes/terrainnoise.c. Aquifers (simplified
+ * to sea-level water and lava below LAVA_LEVEL) and surface rules are this
+ * extension's own approximation.
  *
  * Every value is a pure function of (seed, world position), which keeps chunk
  * borders seamless regardless of generation order or thread.
  */
+#include <stdlib.h>
 #include <string.h>
 
 #include "terrain_internal.h"
 
-#define LAVA_LEVEL (-55)
+#define LAVA_LEVEL        (-55)
+#define LEGACY_LAVA_LEVEL 10
+#define NETHER_LAVA_LEVEL 31
 
 /* ---- setup -------------------------------------------------------------- */
 
-void terrain_init(TerrainGen *tg, uint64_t seed, int mc)
+void terrain_init(TerrainGen *tg, uint64_t seed, int mc, int dim)
 {
     memset(tg, 0, sizeof(*tg));
     tg->seed = seed;
+    tg->dim = dim;
+
+    if (dim == DIM_OVERWORLD) {
+        if (mc >= MC_1_18) {
+            tg->min_y = -64;
+            tg->height = 384;
+            tg->min_suby = -4;
+            tg->subchunks = 24;
+        } else {
+            tg->min_y = 0;
+            tg->height = 256;
+            tg->min_suby = 0;
+            tg->subchunks = 16;
+        }
+    } else {
+        tg->min_y = 0;
+        tg->height = 128;
+        tg->min_suby = 0;
+        tg->subchunks = 8;
+    }
+
     setupTerrainNoise(&tg->tn, mc, 0);
-    initTerrainNoise(&tg->tn, seed, DIM_OVERWORLD);
-    tg->has_cave = getCaveCarverConfig(CAVE_CARVER, mc, -1, &tg->cave_cfg);
-    tg->has_extra_cave = getCaveCarverConfig(CAVE_EXTRA_UNDERGROUND_CARVER, mc, -1, &tg->extra_cave_cfg);
-    tg->has_canyon = getCanyonCarverConfig(CANYON_CARVER, mc, &tg->canyon_cfg);
+    initTerrainNoise(&tg->tn, seed, dim);
+
+    if (dim == DIM_OVERWORLD) {
+        tg->has_cave = getCaveCarverConfig(CAVE_CARVER, mc, -1, &tg->cave_cfg);
+        tg->has_extra_cave = getCaveCarverConfig(CAVE_EXTRA_UNDERGROUND_CARVER, mc, -1, &tg->extra_cave_cfg);
+        tg->has_canyon = getCanyonCarverConfig(CANYON_CARVER, mc, &tg->canyon_cfg);
+    } else if (dim == DIM_NETHER) {
+        tg->has_nether_cave = getCaveCarverConfig(NETHER_CAVE_CARVER, mc, -1, &tg->nether_cave_cfg);
+    }
 }
 
-/* ---- density helpers ---------------------------------------------------- */
+/* ---- density helpers (1.18+ Overworld) ---------------------------------- */
 
 static void eval_column_params(const TerrainGen *tg, int cell_x, int cell_z,
                                double *depth, double *factor, double *jagged)
@@ -144,18 +174,47 @@ int cb_area_height(const TerrainGen *tg, CbArea *a, int x, int z)
 
     const double fx = (x & 3) / 4.0;
     const double fz = (z & 3) / 4.0;
+    const int ymax = tg->tn.g.mc >= MC_1_18 ? CB_NOISE_YMAX : 32;
+    const int interp = tg->tn.g.mc >= MC_1_18 ? INTERP_1_18 : INTERP_PRE_1_18;
     const int top_air = generateColumn(NULL,
         a->noise_col[ci][ck],     a->noise_col[ci][ck + 1],
         a->noise_col[ci + 1][ck], a->noise_col[ci + 1][ck + 1],
-        0, CB_NOISE_YMAX, CB_CELL_H, fx, fz, INTERP_1_18, CB_MIN_Y, 1);
-    const int h = top_air > CB_MIN_Y ? top_air - 1 : CB_MIN_Y;
+        0, ymax, CB_CELL_H, fx, fz, interp, tg->min_y, 1);
+    const int h = top_air > tg->min_y ? top_air - 1 : tg->min_y;
     a->height[ax][az] = (int16_t) h;
     a->has_h[ax][az] = 1;
     return h;
 }
 
+static int surface_height_simple(const TerrainGen *tg, int x, int z)
+{
+    const int cell_w = tg->dim == DIM_END ? 8 : 4;
+    const int cell_h = tg->dim == DIM_END ? 4 : 8;
+    const int col_ymax = tg->dim == DIM_NETHER ? 16 : 32;
+    const int interp = (tg->dim == DIM_NETHER && tg->tn.g.mc >= MC_1_18)
+        ? INTERP_1_18 : INTERP_PRE_1_18;
+    const int cx0 = tg->dim == DIM_END ? (x >> 3) : (x >> 2);
+    const int cz0 = tg->dim == DIM_END ? (z >> 3) : (z >> 2);
+    const double fx = (x & (cell_w - 1)) / (double) cell_w;
+    const double fz = (z & (cell_w - 1)) / (double) cell_w;
+    double col[4][33];
+
+    for (int dx = 0; dx < 2; dx++) {
+        for (int dz = 0; dz < 2; dz++) {
+            sampleNoiseColumn(&tg->tn, cx0 + dx, cz0 + dz, 0, col_ymax, col[dx * 2 + dz]);
+        }
+    }
+    const int top_air = generateColumn(NULL, col[0], col[1], col[2], col[3],
+                                       0, col_ymax, cell_h, fx, fz, interp, tg->min_y, 1);
+    return top_air > tg->min_y ? top_air - 1 : tg->min_y;
+}
+
 int terrain_surface_height(const TerrainGen *tg, int x, int z)
 {
+    if (tg->dim != DIM_OVERWORLD || tg->tn.g.mc < MC_1_18) {
+        return surface_height_simple(tg, x, z);
+    }
+
     const int cx0 = x >> 2;
     const int cz0 = z >> 2;
     const double fx = (x & 3) / 4.0;
@@ -231,13 +290,22 @@ int terrain_surface_height(const TerrainGen *tg, int x, int z)
 
 int terrain_java_biome(const TerrainGen *tg, int x, int y, int z)
 {
-    int x4, y4, z4;
-    voronoiAccess3D(tg->tn.g.sha, x, y, z, &x4, &y4, &z4);
-    return sampleBiomeNoise(&tg->tn.g.bn, NULL, x4, y4, z4, NULL, 0);
+    if (tg->dim == DIM_OVERWORLD && tg->tn.g.mc >= MC_1_18) {
+        int x4, y4, z4;
+        voronoiAccess3D(tg->tn.g.sha, x, y, z, &x4, &y4, &z4);
+        return sampleBiomeNoise(&tg->tn.g.bn, NULL, x4, y4, z4, NULL, 0);
+    }
+    return getBiomeAt(&tg->tn.g, 1, x, y, z);
 }
 
 void terrain_get_spawn(const TerrainGen *tg, int *x, int *y, int *z)
 {
+    if (tg->dim != DIM_OVERWORLD) {
+        *x = 0;
+        *z = 0;
+        *y = terrain_surface_height(tg, 0, 0);
+        return;
+    }
     const Pos p = getSpawn(&tg->tn.g);
     *x = p.x;
     *z = p.z;
@@ -302,21 +370,24 @@ static void fill_column(const TerrainGen *tg, uint8_t *col, const uint8_t *solid
                         int x, int z, int height, int biome)
 {
     CbSurface s = cb_surface_for(biome);
+    const int min_y = tg->min_y;
+    const int lava_level = min_y < 0 ? LAVA_LEVEL : LEGACY_LAVA_LEVEL;
+    const int bedrock_top = min_y + 4;
     const int submerged = height < CB_SEA_LEVEL;
     int depth = -1;
 
-    for (int y = height; y >= CB_MIN_Y; y--) {
-        if (!solid[y - CB_MIN_Y]) {
+    for (int y = height; y >= min_y; y--) {
+        if (!solid[y - min_y]) {
             depth = -1;
-            if (y <= LAVA_LEVEL && y > CB_MIN_Y) {
-                col[y - CB_MIN_Y] = CB_LAVA;
+            if (y <= lava_level && y > min_y) {
+                col[y - min_y] = CB_LAVA;
             }
             continue;
         }
         depth++;
 
-        uint8_t b = y < 0 ? CB_DEEPSLATE : CB_STONE;
-        if (y >= 0) {
+        uint8_t b = (min_y < 0 && y < 0) ? CB_DEEPSLATE : CB_STONE;
+        if (min_y >= 0 || y >= 0) {
             if (depth <= s.depth && (y >= height - 24 || y >= CB_SEA_LEVEL)) {
                 if (submerged && y >= height - s.depth) {
                     b = s.under_water;
@@ -331,32 +402,29 @@ static void fill_column(const TerrainGen *tg, uint8_t *col, const uint8_t *solid
                 b = CB_SANDSTONE;
             }
         }
-        col[y - CB_MIN_Y] = b;
+        col[y - min_y] = b;
     }
 
     col[0] = CB_BEDROCK;
-    for (int y = CB_MIN_Y + 1; y <= CB_BEDROCK_TOP; y++) {
-        if (pos_hash(tg->seed, x, y, z) % 5 >= (uint64_t) (y - CB_MIN_Y)) {
-            col[y - CB_MIN_Y] = CB_BEDROCK;
+    for (int y = min_y + 1; y <= bedrock_top; y++) {
+        if (pos_hash(tg->seed, x, y, z) % 5 >= (uint64_t) (y - min_y)) {
+            col[y - min_y] = CB_BEDROCK;
         }
     }
 
     for (int y = height + 1; y <= CB_SEA_LEVEL; y++) {
-        col[y - CB_MIN_Y] = (s.cold && y == CB_SEA_LEVEL) ? CB_ICE : CB_WATER;
+        col[y - min_y] = (s.cold && y == CB_SEA_LEVEL) ? CB_ICE : CB_WATER;
     }
 
     if (s.cold && height >= CB_SEA_LEVEL && s.top != CB_PACKED_ICE
-        && col[height - CB_MIN_Y] != CB_AIR && col[height - CB_MIN_Y] != CB_LAVA
-        && height + 1 < CB_MIN_Y + CB_HEIGHT) {
-        col[height + 1 - CB_MIN_Y] = CB_SNOW;
+        && col[height - min_y] != CB_AIR && col[height - min_y] != CB_LAVA
+        && height + 1 < min_y + tg->height) {
+        col[height + 1 - min_y] = CB_SNOW;
     }
 }
 
 /* ---- carvers ------------------------------------------------------------ */
 
-/* Water fills y in (height, CB_SEA_LEVEL]. Avoid carving any block with water
- * directly above or horizontally adjacent so static water never hangs in air,
- * without creating an abrupt vertical wall under shorelines. */
 static int touches_water(const TerrainGen *tg, CbArea *area, int lx, int y, int lz)
 {
     if (y > CB_SEA_LEVEL) {
@@ -378,6 +446,9 @@ static void apply_carvers(const TerrainGen *tg, TerrainChunk *out, CbArea *area,
         return;
     }
     const int bx = chunk_x * 16, bz = chunk_z * 16;
+    const int min_y = tg->min_y;
+    const int bedrock_top = min_y + 4;
+    const int lava_level = min_y < 0 ? LAVA_LEVEL : LEGACY_LAVA_LEVEL;
     int dummy_biomes[17][17];
     Pos3List carved;
     memset(dummy_biomes, 0, sizeof(dummy_biomes));
@@ -401,23 +472,164 @@ static void apply_carvers(const TerrainGen *tg, TerrainChunk *out, CbArea *area,
         const int lx = p.x - bx;
         const int lz = p.z - bz;
         if (lx < 0 || lx >= 16 || lz < 0 || lz >= 16
-            || p.y <= CB_BEDROCK_TOP || p.y >= CB_MIN_Y + CB_HEIGHT) {
+            || p.y <= bedrock_top || p.y >= min_y + tg->height) {
             continue;
         }
         const int h = heights[lx][lz];
-        /* Keep the top surface block aligned with getSurfaceHeight(), snow,
-         * border trees and structures, and never expose static water directly. */
         if (p.y >= h || touches_water(tg, area, lx, p.y, lz)) {
             continue;
         }
-        uint8_t *b = &out->blocks[CB_COLUMN_INDEX(lx, lz) + p.y - CB_MIN_Y];
+        uint8_t *b = &out->blocks[CB_COLUMN_INDEX(lx, lz) + p.y - min_y];
         if (*b == CB_AIR || *b == CB_LAVA || *b == CB_WATER || *b == CB_ICE || *b == CB_BEDROCK) {
             continue;
         }
-        *b = p.y <= LAVA_LEVEL ? CB_LAVA : CB_AIR;
+        *b = p.y <= lava_level ? CB_LAVA : CB_AIR;
     }
 
     freePos3List(&carved);
+}
+
+/* ---- biome grid helper -------------------------------------------------- */
+
+static void fill_biomes_from_generator(const TerrainGen *tg, TerrainChunk *out,
+                                       int qx0, int qz0)
+{
+    const int min_qy = tg->min_y / 4 - 1;
+    const int sy = tg->height / 4 + 2;
+    Range r = {4, qx0 - 1, qz0 - 1, CB_BIOME_XZ, CB_BIOME_XZ, min_qy, sy};
+    int *cache = allocCache(&tg->tn.g, r);
+    genBiomes(&tg->tn.g, cache, r);
+
+    for (int iy = 0; iy < sy; iy++) {
+        for (int iz = 0; iz < CB_BIOME_XZ; iz++) {
+            for (int ix = 0; ix < CB_BIOME_XZ; ix++) {
+                out->biomes[ix][iz][iy] = (int16_t) cache[(iy * CB_BIOME_XZ + iz) * CB_BIOME_XZ + ix];
+            }
+        }
+    }
+    free(cache);
+}
+
+/* ---- Nether & End ------------------------------------------------------- */
+
+static void generate_nether(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int chunk_z)
+{
+    const int bx = chunk_x * 16, bz = chunk_z * 16;
+    const int qx0 = chunk_x * 4, qz0 = chunk_z * 4;
+    const int interp = tg->tn.g.mc >= MC_1_18 ? INTERP_1_18 : INTERP_PRE_1_18;
+    double n_col[5][5][17];
+    uint8_t col_solid[128];
+
+    fill_biomes_from_generator(tg, out, qx0, qz0);
+
+    for (int i = 0; i < 5; i++) {
+        for (int k = 0; k < 5; k++) {
+            sampleNoiseColumn(&tg->tn, qx0 + i, qz0 + k, 0, 16, n_col[i][k]);
+        }
+    }
+
+    memset(out->blocks, CB_AIR, sizeof(out->blocks));
+    for (int x = 0; x < 16; x++) {
+        const int ix = x >> 2;
+        const double fx = (x & 3) / 4.0;
+        for (int z = 0; z < 16; z++) {
+            const int iz = z >> 2;
+            const double fz = (z & 3) / 4.0;
+            generateColumn(col_solid, n_col[ix][iz], n_col[ix][iz + 1],
+                           n_col[ix + 1][iz], n_col[ix + 1][iz + 1],
+                           0, 16, 8, fx, fz, interp, 0, 0);
+
+            uint8_t *col = out->blocks + CB_COLUMN_INDEX(x, z);
+            const int biome = out->biomes[ix + 1][iz + 1][17]; /* ~y=64 */
+            for (int y = 0; y < 128; y++) {
+                if (!col_solid[y]) {
+                    col[y] = y <= NETHER_LAVA_LEVEL ? CB_LAVA : CB_AIR;
+                    continue;
+                }
+                const int exposed_above = y < 127 && !col_solid[y + 1];
+                uint8_t b = CB_NETHERRACK;
+                if (biome == soul_sand_valley) {
+                    b = exposed_above ? CB_SOUL_SAND : CB_SOUL_SOIL;
+                } else if (biome == basalt_deltas) {
+                    b = exposed_above ? CB_BASALT : CB_BLACKSTONE;
+                } else if (biome == crimson_forest && exposed_above && y > NETHER_LAVA_LEVEL) {
+                    b = CB_CRIMSON_NYLIUM;
+                } else if (biome == warped_forest && exposed_above && y > NETHER_LAVA_LEVEL) {
+                    b = CB_WARPED_NYLIUM;
+                }
+                col[y] = b;
+            }
+            col[0] = CB_BEDROCK;
+            col[127] = CB_BEDROCK;
+            for (int y = 1; y <= 4; y++) {
+                if (pos_hash(tg->seed, bx + x, y, bz + z) % 5 >= (uint64_t) y) {
+                    col[y] = CB_BEDROCK;
+                }
+            }
+            for (int y = 123; y <= 126; y++) {
+                if (pos_hash(tg->seed, bx + x, y, bz + z) % 5 >= (uint64_t) (127 - y)) {
+                    col[y] = CB_BEDROCK;
+                }
+            }
+        }
+    }
+
+    if (tg->has_nether_cave) {
+        int dummy_biomes[17][17];
+        Pos3List carved;
+        memset(dummy_biomes, 0, sizeof(dummy_biomes));
+        createPos3List(&carved, 512);
+        carveCave(tg->seed, tg->tn.g.mc, chunk_x, chunk_z,
+                  &tg->nether_cave_cfg, NETHER_CAVE_CARVER, dummy_biomes, &carved);
+        for (int i = 0; i < carved.size; i++) {
+            const Pos3 p = carved.pos3s[i];
+            const int lx = p.x - bx, lz = p.z - bz;
+            if (lx < 0 || lx >= 16 || lz < 0 || lz >= 16 || p.y <= 4 || p.y >= 123) {
+                continue;
+            }
+            uint8_t *b = &out->blocks[CB_COLUMN_INDEX(lx, lz) + p.y];
+            if (*b != CB_AIR && *b != CB_LAVA && *b != CB_BEDROCK) {
+                *b = p.y <= NETHER_LAVA_LEVEL ? CB_LAVA : CB_AIR;
+            }
+        }
+        freePos3List(&carved);
+    }
+
+    cb_place_nether_ores(tg, out);
+}
+
+static void generate_end(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int chunk_z)
+{
+    const int bx = chunk_x * 16, bz = chunk_z * 16;
+    const int qx0 = chunk_x * 4, qz0 = chunk_z * 4;
+    const int ex0 = bx >> 3, ez0 = bz >> 3;
+    double e_col[3][3][33];
+    uint8_t col_solid[128];
+
+    fill_biomes_from_generator(tg, out, qx0, qz0);
+
+    for (int i = 0; i < 3; i++) {
+        for (int k = 0; k < 3; k++) {
+            sampleNoiseColumn(&tg->tn, ex0 + i, ez0 + k, 0, 32, e_col[i][k]);
+        }
+    }
+
+    memset(out->blocks, CB_AIR, sizeof(out->blocks));
+    for (int x = 0; x < 16; x++) {
+        const int ix = x >> 3;
+        const double fx = (x & 7) / 8.0;
+        for (int z = 0; z < 16; z++) {
+            const int iz = z >> 3;
+            const double fz = (z & 7) / 8.0;
+            generateColumn(col_solid, e_col[ix][iz], e_col[ix][iz + 1],
+                           e_col[ix + 1][iz], e_col[ix + 1][iz + 1],
+                           0, 32, 4, fx, fz, INTERP_PRE_1_18, 0, 0);
+            uint8_t *col = out->blocks + CB_COLUMN_INDEX(x, z);
+            for (int y = 0; y < 128; y++) {
+                col[y] = col_solid[y] ? CB_END_STONE : CB_AIR;
+            }
+        }
+    }
 }
 
 /* ---- chunk -------------------------------------------------------------- */
@@ -426,10 +638,27 @@ void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int 
 {
     const int bx = chunk_x * 16, bz = chunk_z * 16;
     const int qx0 = chunk_x * 4, qz0 = chunk_z * 4;
+
+    out->biome_sha = tg->tn.g.sha;
+    out->bx = bx;
+    out->bz = bz;
+    out->min_y = tg->min_y;
+    out->height = tg->height;
+    out->min_suby = tg->min_suby;
+    out->subchunks = tg->subchunks;
+
+    if (tg->dim == DIM_NETHER) {
+        generate_nether(tg, out, chunk_x, chunk_z);
+        return;
+    }
+    if (tg->dim == DIM_END) {
+        generate_end(tg, out, chunk_x, chunk_z);
+        return;
+    }
+
     CbArea area;
-    int64_t np[6];
     int heights[16][16];
-    uint8_t col_solid[CB_NOISE_YMAX * CB_CELL_H];
+    uint8_t col_solid[CB_HEIGHT];
 
     area.bx = bx;
     area.bz = bz;
@@ -438,37 +667,57 @@ void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int 
     memset(area.has_col, 0, sizeof(area.has_col));
     memset(area.has_h, 0, sizeof(area.has_h));
 
-    out->biome_sha = tg->tn.g.sha;
-    out->bx = bx;
-    out->bz = bz;
+    if (tg->tn.g.mc >= MC_1_18) {
+        int64_t np[6];
+        for (int i = 0; i < CB_LATTICE; i++) {
+            for (int k = 0; k < CB_LATTICE; k++) {
+                const int qi = i - CB_LATTICE_PAD, qk = k - CB_LATTICE_PAD;
+                sampleBiomeNoise(&tg->tn.g.bn, np, qx0 + qi, 0, qz0 + qk, NULL, SAMPLE_NO_BIOME);
 
-    /* 2D surface biomes on the quart lattice (with feature & Voronoi margin)
-     * and 3D biomes on the padded quart grid for 1:1 Voronoi zoom */
-    for (int i = 0; i < CB_LATTICE; i++) {
-        for (int k = 0; k < CB_LATTICE; k++) {
-            const int qi = i - CB_LATTICE_PAD, qk = k - CB_LATTICE_PAD;
-            sampleBiomeNoise(&tg->tn.g.bn, np, qx0 + qi, 0, qz0 + qk, NULL, SAMPLE_NO_BIOME);
+                const int64_t depth0 = np[NP_DEPTH];
+                uint64_t dat = 0;
 
-            const int64_t depth0 = np[NP_DEPTH];
-            uint64_t dat = 0;
+                np[NP_DEPTH] = 0;
+                area.biome[i][k] = climateToBiome(tg->tn.g.mc, (const uint64_t *) np, NULL);
 
-            np[NP_DEPTH] = 0;
-            area.biome[i][k] = climateToBiome(tg->tn.g.mc, (const uint64_t *) np, NULL);
-
-            if (qi < -1 || qi > 4 || qk < -1 || qk > 4) {
-                continue;
+                if (qi < -1 || qi > 4 || qk < -1 || qk > 4) {
+                    continue;
+                }
+                for (int j = 0; j < CB_BIOME_NY; j++) {
+                    const int qy = CB_MIN_Y / 4 - 1 + j;
+                    /* one quart is 4 blocks: depth changes by 10000 * 4 / 128 */
+                    np[NP_DEPTH] = depth0 - (int64_t) (qy * 312.5);
+                    out->biomes[qi + 1][qk + 1][j] = (int16_t) climateToBiome(
+                        tg->tn.g.mc, (const uint64_t *) np, &dat);
+                }
             }
-            for (int j = 0; j < CB_BIOME_NY; j++) {
-                const int qy = CB_MIN_Y / 4 - 1 + j;
-                /* one quart is 4 blocks: depth changes by 10000 * 4 / 128 */
-                np[NP_DEPTH] = depth0 - (int64_t) (qy * 312.5);
-                out->biomes[qi + 1][qk + 1][j] = (int16_t) climateToBiome(
-                    tg->tn.g.mc, (const uint64_t *) np, &dat);
+        }
+        fill_chunk_noise(tg, &area);
+    } else {
+        Range r = {4, qx0 - CB_LATTICE_PAD, qz0 - CB_LATTICE_PAD, CB_LATTICE, CB_LATTICE, 0, 1};
+        int *cache = allocCache(&tg->tn.g, r);
+        genBiomes(&tg->tn.g, cache, r);
+        for (int k = 0; k < CB_LATTICE; k++) {
+            for (int i = 0; i < CB_LATTICE; i++) {
+                area.biome[i][k] = cache[k * CB_LATTICE + i];
+            }
+        }
+        free(cache);
+        fill_biomes_from_generator(tg, out, qx0, qz0);
+
+        for (int i = 0; i < 5; i++) {
+            for (int k = 0; k < 5; k++) {
+                const int ci = i + CB_LATTICE_PAD;
+                const int ck = k + CB_LATTICE_PAD;
+                sampleNoiseColumn(&tg->tn, qx0 + i, qz0 + k, 0, 32, area.noise_col[ci][ck]);
+                area.has_col[ci][ck] = 1;
             }
         }
     }
 
-    fill_chunk_noise(tg, &area);
+    const int ymax = tg->tn.g.mc >= MC_1_18 ? CB_NOISE_YMAX : 32;
+    const int interp = tg->tn.g.mc >= MC_1_18 ? INTERP_1_18 : INTERP_PRE_1_18;
+    const int col_blocks = ymax * CB_CELL_H;
 
     memset(out->blocks, CB_AIR, sizeof(out->blocks));
     for (int x = 0; x < 16; x++) {
@@ -480,11 +729,11 @@ void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int 
             generateColumn(col_solid,
                 area.noise_col[ci][ck],     area.noise_col[ci][ck + 1],
                 area.noise_col[ci + 1][ck], area.noise_col[ci + 1][ck + 1],
-                0, CB_NOISE_YMAX, CB_CELL_H, fx, fz, INTERP_1_18, CB_MIN_Y, 0);
+                0, ymax, CB_CELL_H, fx, fz, interp, tg->min_y, 0);
 
-            int h = CB_MIN_Y;
-            for (int y = CB_MIN_Y + CB_NOISE_YMAX * CB_CELL_H - 1; y >= CB_MIN_Y; y--) {
-                if (col_solid[y - CB_MIN_Y]) {
+            int h = tg->min_y;
+            for (int y = tg->min_y + col_blocks - 1; y >= tg->min_y; y--) {
+                if (col_solid[y - tg->min_y]) {
                     h = y;
                     break;
                 }

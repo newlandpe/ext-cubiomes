@@ -40,6 +40,10 @@ typedef enum {
     /* plants */
     CB_SHORT_GRASS, CB_FERN, CB_POPPY, CB_DANDELION, CB_SUGAR_CANE, CB_CACTUS,
     CB_DEAD_BUSH,
+    /* Nether and End */
+    CB_NETHERRACK, CB_SOUL_SAND, CB_SOUL_SOIL, CB_BASALT, CB_BLACKSTONE,
+    CB_CRIMSON_NYLIUM, CB_WARPED_NYLIUM, CB_MAGMA,
+    CB_NETHER_QUARTZ_ORE, CB_NETHER_GOLD_ORE, CB_ANCIENT_DEBRIS, CB_END_STONE,
     CB_BLOCK_COUNT
 } CbBlock;
 
@@ -50,20 +54,23 @@ typedef enum {
 typedef struct {
     TerrainNoise tn;        /* embeds Generator g; self-referential: never memcpy */
     uint64_t seed;
-    CaveCarverConfig cave_cfg, extra_cave_cfg;
+    int dim;
+    int min_y, height, min_suby, subchunks;
+    CaveCarverConfig cave_cfg, extra_cave_cfg, nether_cave_cfg;
     CanyonCarverConfig canyon_cfg;
-    int has_cave, has_extra_cave, has_canyon;
+    int has_cave, has_extra_cave, has_nether_cave, has_canyon;
 } TerrainGen;
 
 /* Per-chunk scratch and output buffers. */
 typedef struct {
-    uint8_t blocks[16 * 16 * CB_HEIGHT];                 /* CbBlock, [CB_COLUMN_INDEX + y - CB_MIN_Y] */
-    int16_t biomes[CB_BIOME_XZ][CB_BIOME_XZ][CB_BIOME_NY]; /* Java biome id, [qi+1][qk+1][qy+17] */
+    uint8_t blocks[16 * 16 * CB_HEIGHT];                 /* CbBlock, [CB_COLUMN_INDEX + y - min_y] */
+    int16_t biomes[CB_BIOME_XZ][CB_BIOME_XZ][CB_BIOME_NY]; /* Java biome id, [qi+1][qk+1][qy-min_qy+1] */
     uint64_t biome_sha;
     int bx, bz;                                          /* world block origin of the chunk */
+    int min_y, height, min_suby, subchunks;
 } TerrainChunk;
 
-void terrain_init(TerrainGen *tg, uint64_t seed, int mc);
+void terrain_init(TerrainGen *tg, uint64_t seed, int mc, int dim);
 void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int chunk_z);
 int terrain_surface_height(const TerrainGen *tg, int x, int z);
 int terrain_java_biome(const TerrainGen *tg, int x, int y, int z);

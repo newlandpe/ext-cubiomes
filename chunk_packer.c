@@ -115,13 +115,13 @@ zend_result cb_pack_chunk(const TerrainChunk *chunk, const uint32_t *state_ids,
     }
 
     zval blocks, biomes;
-    array_init_size(&blocks, CB_SUBCHUNKS);
-    array_init_size(&biomes, CB_SUBCHUNKS);
+    array_init_size(&blocks, chunk->subchunks);
+    array_init_size(&biomes, chunk->subchunks);
 
     uint16_t indices[ENTRIES];
     Palette palette;
 
-    for (int s = 0; s < CB_SUBCHUNKS; s++) {
+    for (int s = 0; s < chunk->subchunks; s++) {
         /* blocks: kinds sharing a state id collapse into one palette entry */
         int16_t slot[CB_BLOCK_COUNT];
         memset(slot, -1, sizeof(slot));
@@ -140,7 +140,7 @@ zend_result cb_pack_chunk(const TerrainChunk *chunk, const uint32_t *state_ids,
                 }
             }
         }
-        if (add_paletted_array(ce, from_data, &blocks, CB_MIN_SUBY + s, indices, &palette) == FAILURE) {
+        if (add_paletted_array(ce, from_data, &blocks, chunk->min_suby + s, indices, &palette) == FAILURE) {
             goto failure;
         }
 
@@ -163,7 +163,8 @@ zend_result cb_pack_chunk(const TerrainChunk *chunk, const uint32_t *state_ids,
             palette.values[0] = cb_bedrock_biome(first);
         } else {
             const int qx0 = chunk->bx >> 2, qz0 = chunk->bz >> 2;
-            const int y0 = CB_MIN_Y + s * 16;
+            const int y0 = chunk->min_y + s * 16;
+            const int min_qy = chunk->min_y / 4;
             palette.count = 0;
             for (int ox = 0; ox < 5; ox++) {
                 const int x_lo = ox == 0 ? 0 : ox * 4 - 2;
@@ -203,7 +204,7 @@ zend_result cb_pack_chunk(const TerrainChunk *chunk, const uint32_t *state_ids,
                                         voronoiAccess3D(chunk->biome_sha,
                                             chunk->bx + x, y0 + y, chunk->bz + z,
                                             &x4, &y4, &z4);
-                                        const int16_t b = chunk->biomes[x4 - qx0 + 1][z4 - qz0 + 1][y4 - (CB_MIN_Y / 4) + 1];
+                                        const int16_t b = chunk->biomes[x4 - qx0 + 1][z4 - qz0 + 1][y4 - min_qy + 1];
                                         indices[(x << 8) | (z << 4) | y] = palette_add(&palette, cb_bedrock_biome(b));
                                     }
                                 }
@@ -213,7 +214,7 @@ zend_result cb_pack_chunk(const TerrainChunk *chunk, const uint32_t *state_ids,
                 }
             }
         }
-        if (add_paletted_array(ce, from_data, &biomes, CB_MIN_SUBY + s, indices, &palette) == FAILURE) {
+        if (add_paletted_array(ce, from_data, &biomes, chunk->min_suby + s, indices, &palette) == FAILURE) {
             goto failure;
         }
     }

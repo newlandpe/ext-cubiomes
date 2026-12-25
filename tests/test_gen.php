@@ -48,8 +48,9 @@ throws(ValueError::class, fn() => new WorldGenerator(1, $map + ["stnoe" => 1]), 
 throws(ValueError::class, fn() => new WorldGenerator(1, [5] + $map), "integer key");
 throws(ValueError::class, fn() => new WorldGenerator(1, ["air" => -1] + $map), "negative state ID");
 throws(ValueError::class, fn() => new WorldGenerator(1, ["air" => "0"] + $map), "string state ID");
-throws(ValueError::class, fn() => new WorldGenerator(1, $map, Cubiomes\MC_1_18 - 1), "pre-1.18 version");
+throws(ValueError::class, fn() => new WorldGenerator(1, $map, Cubiomes\MC_1_13 - 1), "pre-1.13 version");
 throws(ValueError::class, fn() => new WorldGenerator(1, $map, 9999), "unknown version");
+throws(ValueError::class, fn() => new WorldGenerator(1, $map, Cubiomes\MC_1_21, 99), "unknown dimension");
 
 $gen = new WorldGenerator(12345, $map);
 throws(Error::class, fn() => $gen->__construct(1, $map), "double construction");
@@ -190,5 +191,27 @@ $before = memory_get_usage();
 $run(5, 5 + $iterations);
 $delta = memory_get_usage() - $before;
 check($delta < 4096, "memory delta after $iterations create/generate/destroy cycles: $delta bytes");
+
+echo "-- Nether, End and pre-1.18 Overworld\n";
+$nether = new WorldGenerator(12345, $map, Cubiomes\MC_1_21, Cubiomes\DIM_NETHER);
+[$nb, $nbi] = $nether->generateChunk(0, 0);
+check(array_keys($nb) === range(0, 7) && array_keys($nbi) === range(0, 7), "Nether subchunks keyed 0..7");
+check($nb[0]->get(0, 0, 0) === $map["bedrock"] && $nb[7]->get(0, 15, 0) === $map["bedrock"], "Nether bedrock floor and ceiling");
+
+$end = new WorldGenerator(12345, $map, Cubiomes\MC_1_21, Cubiomes\DIM_END);
+[$eb, $ebi] = $end->generateChunk(0, 0);
+check(array_keys($eb) === range(0, 7) && array_keys($ebi) === range(0, 7), "End subchunks keyed 0..7");
+$endSolid = 0;
+foreach($eb as $arr){
+	if(in_array($map["end_stone"], $arr->getPalette(), true)){
+		$endSolid++;
+	}
+}
+check($endSolid > 0, "End main island contains end_stone ($endSolid subchunk(s))");
+
+$legacy = new WorldGenerator(12345, $map, Cubiomes\MC_1_16, Cubiomes\DIM_OVERWORLD);
+[$lb, $lbi] = $legacy->generateChunk(0, 0);
+check(array_keys($lb) === range(0, 15) && array_keys($lbi) === range(0, 15), "1.16 Overworld subchunks keyed 0..15");
+check($lb[0]->get(0, 0, 0) === $map["bedrock"], "1.16 Overworld bedrock floor at y=0");
 
 finish();

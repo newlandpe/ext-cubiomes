@@ -54,17 +54,22 @@ static const CbOreEntry CB_OVERWORLD_ORES[] = {
     /* underground rock blobs first so ores can replace them */
     {DirtOre,           CB_DIRT,        0, CB_ORE_ANY},
     {GravelOre,         CB_GRAVEL,      0, CB_ORE_ANY},
+    {GraniteOre,        CB_GRANITE,     0, CB_ORE_ANY},
     {UpperGraniteOre,   CB_GRANITE,     0, CB_ORE_ANY},
     {LowerGraniteOre,   CB_GRANITE,     0, CB_ORE_ANY},
+    {DioriteOre,        CB_DIORITE,     0, CB_ORE_ANY},
     {UpperDioriteOre,   CB_DIORITE,     0, CB_ORE_ANY},
     {LowerDioriteOre,   CB_DIORITE,     0, CB_ORE_ANY},
+    {AndesiteOre,       CB_ANDESITE,    0, CB_ORE_ANY},
     {UpperAndesiteOre,  CB_ANDESITE,    0, CB_ORE_ANY},
     {LowerAndesiteOre,  CB_ANDESITE,    0, CB_ORE_ANY},
     {TuffOre,           CB_TUFF,        0, CB_ORE_ANY},
     {ClayOre,           CB_CLAY,        0, CB_ORE_LUSH},
     /* ores */
+    {CoalOre,           CB_COAL_ORE,    1, CB_ORE_ANY},
     {UpperCoalOre,      CB_COAL_ORE,    1, CB_ORE_ANY},
     {LowerCoalOre,      CB_COAL_ORE,    1, CB_ORE_ANY},
+    {IronOre,           CB_IRON_ORE,    1, CB_ORE_ANY},
     {UpperIronOre,      CB_IRON_ORE,    1, CB_ORE_ANY},
     {MiddleIronOre,     CB_IRON_ORE,    1, CB_ORE_ANY},
     {SmallIronOre,      CB_IRON_ORE,    1, CB_ORE_ANY},
@@ -96,11 +101,11 @@ static inline int is_exposed_fluid_or_air(uint8_t b)
     return b == CB_AIR || b == CB_WATER || b == CB_LAVA;
 }
 
-static int is_air_exposed(const TerrainChunk *out, int x, int y, int z)
+static int is_air_exposed(const TerrainGen *tg, const TerrainChunk *out, int x, int y, int z)
 {
-    const int idx = CB_COLUMN_INDEX(x, z) + y - CB_MIN_Y;
-    if (y > CB_MIN_Y && is_exposed_fluid_or_air(out->blocks[idx - 1])) return 1;
-    if (y + 1 < CB_MIN_Y + CB_HEIGHT && is_exposed_fluid_or_air(out->blocks[idx + 1])) return 1;
+    const int idx = CB_COLUMN_INDEX(x, z) + y - tg->min_y;
+    if (y > tg->min_y && is_exposed_fluid_or_air(out->blocks[idx - 1])) return 1;
+    if (y + 1 < tg->min_y + tg->height && is_exposed_fluid_or_air(out->blocks[idx + 1])) return 1;
     if (x > 0 && is_exposed_fluid_or_air(out->blocks[idx - 16 * CB_HEIGHT])) return 1;
     if (x < 15 && is_exposed_fluid_or_air(out->blocks[idx + 16 * CB_HEIGHT])) return 1;
     if (z > 0 && is_exposed_fluid_or_air(out->blocks[idx - CB_HEIGHT])) return 1;
@@ -138,15 +143,16 @@ static float approx_height_at(const TerrainGen *tg, int qx0, int qz0,
 {
     const int ix = qx - qx0 + CB_AY_PAD;
     const int iz = qz - qz0 + CB_AY_PAD;
+    const SurfaceNoise *sn = tg->tn.g.mc < MC_1_18 ? &tg->tn.sn : NULL;
     if (ix >= 0 && ix < CB_AY_DIM && iz >= 0 && iz < CB_AY_DIM) {
         if (!has_ay[ix][iz]) {
-            mapApproxHeight(&ay[ix][iz], NULL, &tg->tn.g, NULL, qx, qz, 1, 1);
+            mapApproxHeight(&ay[ix][iz], NULL, &tg->tn.g, sn, qx, qz, 1, 1);
             has_ay[ix][iz] = 1;
         }
         return ay[ix][iz];
     }
     float y;
-    mapApproxHeight(&y, NULL, &tg->tn.g, NULL, qx, qz, 1, 1);
+    mapApproxHeight(&y, NULL, &tg->tn.g, sn, qx, qz, 1, 1);
     return y;
 }
 
@@ -243,15 +249,15 @@ static void place_ore_chunk(const TerrainGen *tg, TerrainChunk *out,
             const int lx = p.x - bx;
             const int lz = p.z - bz;
             if (lx < 0 || lx > 15 || lz < 0 || lz > 15
-                || p.y < CB_MIN_Y || p.y >= CB_MIN_Y + CB_HEIGHT) {
+                || p.y < tg->min_y || p.y >= tg->min_y + tg->height) {
                 continue;
             }
-            uint8_t *b = &out->blocks[CB_COLUMN_INDEX(lx, lz) + p.y - CB_MIN_Y];
+            uint8_t *b = &out->blocks[CB_COLUMN_INDEX(lx, lz) + p.y - tg->min_y];
             if (!is_base_stone(*b)) {
                 continue;
             }
             if (oconf->discardChanceOnAirExposure > 0.0f
-                && is_air_exposed(out, lx, p.y, lz)) {
+                && is_air_exposed(tg, out, lx, p.y, lz)) {
                 if (oconf->discardChanceOnAirExposure >= 1.0f) {
                     continue;
                 }
@@ -263,6 +269,54 @@ static void place_ore_chunk(const TerrainGen *tg, TerrainChunk *out,
                 }
             }
             *b = entry->is_ore ? (uint8_t) (entry->block + (p.y < 0)) : entry->block;
+        }
+    }
+}
+
+static const CbOreEntry CB_NETHER_ORES[] = {
+    {SoulSandOre,     CB_SOUL_SAND,        0, CB_ORE_ANY},
+    {NetherGravelOre, CB_GRAVEL,           0, CB_ORE_ANY},
+    {BlackstoneOre,   CB_BLACKSTONE,       0, CB_ORE_ANY},
+    {MagmaOre,        CB_MAGMA,            0, CB_ORE_ANY},
+    {NetherQuartzOre, CB_NETHER_QUARTZ_ORE,0, CB_ORE_ANY},
+    {DeltasQuartzOre, CB_NETHER_QUARTZ_ORE,0, CB_ORE_ANY},
+    {NetherGoldOre,   CB_NETHER_GOLD_ORE,  0, CB_ORE_ANY},
+    {DeltasGoldOre,   CB_NETHER_GOLD_ORE,  0, CB_ORE_ANY},
+    {LargeDebrisOre,  CB_ANCIENT_DEBRIS,   0, CB_ORE_ANY},
+    {SmallDebrisOre,  CB_ANCIENT_DEBRIS,   0, CB_ORE_ANY},
+};
+
+void cb_place_nether_ores(const TerrainGen *tg, TerrainChunk *out)
+{
+    const int bx = out->bx, bz = out->bz;
+    const int cx = bx >> 4, cz = bz >> 4;
+    const int mc = tg->tn.g.mc;
+
+    for (size_t n = 0; n < sizeof(CB_NETHER_ORES) / sizeof(*CB_NETHER_ORES); n++) {
+        const CbOreEntry *entry = &CB_NETHER_ORES[n];
+        const int center_biome = terrain_java_biome(tg, bx + 8, 64, bz + 8);
+        OreConfig oconf;
+        if (!getOreConfig(entry->ore_type, mc, center_biome, &oconf)) {
+            continue;
+        }
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                Pos3List pos3s = generateOres(&tg->tn.g, NULL, &oconf, cx + dx, cz + dz);
+                for (int i = 0; i < pos3s.size; i++) {
+                    const Pos3 p = pos3s.pos3s[i];
+                    const int lx = p.x - bx;
+                    const int lz = p.z - bz;
+                    if (lx < 0 || lx > 15 || lz < 0 || lz > 15 || p.y < 1 || p.y > 122) {
+                        continue;
+                    }
+                    uint8_t *b = &out->blocks[CB_COLUMN_INDEX(lx, lz) + p.y];
+                    if (*b != CB_NETHERRACK && *b != CB_BLACKSTONE && *b != CB_BASALT) {
+                        continue;
+                    }
+                    *b = entry->block;
+                }
+                freePos3List(&pos3s);
+            }
         }
     }
 }
@@ -281,9 +335,10 @@ void cb_place_ores(const TerrainGen *tg, TerrainChunk *out, const CbArea *area)
             if (is_badlands_biome(b)) has_filter[CB_ORE_BADLANDS] = 1;
         }
     }
-    for (int ix = 0; ix < CB_BIOME_XZ; ix++) {
-        for (int iz = 0; iz < CB_BIOME_XZ; iz++) {
-            for (int iy = 0; iy < CB_BIOME_NY; iy++) {
+        const int ny = tg->height / 4 + 2;
+        for (int ix = 0; ix < CB_BIOME_XZ; ix++) {
+            for (int iz = 0; iz < CB_BIOME_XZ; iz++) {
+                for (int iy = 0; iy < ny; iy++) {
                 const int b = out->biomes[ix][iz][iy];
                 if (b == lush_caves) has_filter[CB_ORE_LUSH] = 1;
                 if (b == dripstone_caves || (tg->tn.g.mc <= MC_1_19_2 && b == deep_dark)) {
@@ -341,10 +396,10 @@ static inline int is_leaves(uint8_t b)
  * depend on which of two overlapping trees is placed first. */
 static void leaf(TerrainChunk *out, int x, int y, int z, uint8_t kind)
 {
-    if (x < 0 || x > 15 || z < 0 || z > 15 || y >= CB_MIN_Y + CB_HEIGHT) {
+    if (x < 0 || x > 15 || z < 0 || z > 15 || y < out->min_y || y >= out->min_y + out->height) {
         return;
     }
-    uint8_t *b = &out->blocks[CB_COLUMN_INDEX(x, z) + y - CB_MIN_Y];
+    uint8_t *b = &out->blocks[CB_COLUMN_INDEX(x, z) + y - out->min_y];
     if (*b == CB_AIR || *b == CB_SNOW) {
         *b = kind;
     }
@@ -352,10 +407,10 @@ static void leaf(TerrainChunk *out, int x, int y, int z, uint8_t kind)
 
 static void trunk(TerrainChunk *out, int x, int y, int z, uint8_t kind)
 {
-    if (x < 0 || x > 15 || z < 0 || z > 15 || y >= CB_MIN_Y + CB_HEIGHT) {
+    if (x < 0 || x > 15 || z < 0 || z > 15 || y < out->min_y || y >= out->min_y + out->height) {
         return;
     }
-    uint8_t *b = &out->blocks[CB_COLUMN_INDEX(x, z) + y - CB_MIN_Y];
+    uint8_t *b = &out->blocks[CB_COLUMN_INDEX(x, z) + y - out->min_y];
     if (*b == CB_AIR || *b == CB_SNOW || *b == CB_WATER || is_leaves(*b) || is_plant(*b)) {
         *b = kind;
     }
@@ -364,8 +419,8 @@ static void trunk(TerrainChunk *out, int x, int y, int z, uint8_t kind)
 /* the soil under a trunk */
 static void roots(TerrainChunk *out, int x, int y, int z)
 {
-    if (x >= 0 && x <= 15 && z >= 0 && z <= 15) {
-        uint8_t *b = &out->blocks[CB_COLUMN_INDEX(x, z) + y - CB_MIN_Y];
+    if (x >= 0 && x <= 15 && z >= 0 && z <= 15 && y >= out->min_y && y < out->min_y + out->height) {
+        uint8_t *b = &out->blocks[CB_COLUMN_INDEX(x, z) + y - out->min_y];
         if (*b == CB_GRASS || *b == CB_PODZOL || *b == CB_MYCELIUM) {
             *b = CB_DIRT;
         }
@@ -390,7 +445,7 @@ static void disc(TerrainChunk *out, Rng *rng, int x, int y, int z, int radius, u
 static void place_tree(TerrainChunk *out, Rng *rng, Tree tree, int x, int ground, int z)
 {
     int y = ground + 1;
-    const int top_room = CB_MIN_Y + CB_HEIGHT - 2;
+    const int top_room = out->min_y + out->height - 2;
 
 #define TRUNK(log, height) \
     for (int i = 0; i < (height); i++) { trunk(out, x, y + i, z, (log)); }
@@ -678,15 +733,15 @@ void cb_place_plants(const TerrainGen *tg, TerrainChunk *out, CbArea *area)
         for (int z = 0; z < 16; z++) {
             uint8_t *col = out->blocks + CB_COLUMN_INDEX(x, z);
             const int h = cb_area_height(tg, area, x, z);
-            if (h < CB_SEA_LEVEL || h + 5 >= CB_MIN_Y + CB_HEIGHT) {
+            if (h < CB_SEA_LEVEL || h + 5 >= out->min_y + out->height) {
                 continue;
             }
-            uint8_t *above = col + (h + 1 - CB_MIN_Y);
-            const uint8_t ground = col[h - CB_MIN_Y];
+            uint8_t *above = col + (h + 1 - out->min_y);
+            const uint8_t ground = col[h - out->min_y];
             /* nothing may touch a cactus; later columns check earlier ones */
             if (*above != CB_AIR
-                || (x > 0 && out->blocks[CB_COLUMN_INDEX(x - 1, z) + h + 1 - CB_MIN_Y] == CB_CACTUS)
-                || (z > 0 && out->blocks[CB_COLUMN_INDEX(x, z - 1) + h + 1 - CB_MIN_Y] == CB_CACTUS)) {
+                || (x > 0 && out->blocks[CB_COLUMN_INDEX(x - 1, z) + h + 1 - out->min_y] == CB_CACTUS)
+                || (z > 0 && out->blocks[CB_COLUMN_INDEX(x, z - 1) + h + 1 - out->min_y] == CB_CACTUS)) {
                 continue;
             }
             const int grassy = ground == CB_GRASS || ground == CB_PODZOL;
@@ -714,7 +769,7 @@ void cb_place_plants(const TerrainGen *tg, TerrainChunk *out, CbArea *area)
                  * check them, and a checkerboard keeps cacti apart */
                 if (roll < f.cactus * 2 && x > 0 && x < 15 && z > 0 && z < 15 && ((x + z) & 1) == 0) {
                     for (int i = 0, n = 1 + rng_int(&rng, 3); i < n; i++) {
-                        const int y = h + 1 + i - CB_MIN_Y;
+                        const int y = h + 1 + i - out->min_y;
                         if (out->blocks[CB_COLUMN_INDEX(x - 1, z) + y] != CB_AIR
                             || out->blocks[CB_COLUMN_INDEX(x + 1, z) + y] != CB_AIR
                             || out->blocks[CB_COLUMN_INDEX(x, z - 1) + y] != CB_AIR

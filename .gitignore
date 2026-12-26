@@ -27,4 +27,5 @@ config.h.in~
 # vanilla templates are Mojang property: fetched locally, never committed
 /structures/
 /loot_tables/
+/features/
 bedrock-server*.zip

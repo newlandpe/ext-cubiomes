@@ -22,10 +22,10 @@ function usage() : void{
 	  --version=X.Y.Z.W  download this Linux server version instead of the latest
 	  --accept-eula      required to download: you agree to the Minecraft EULA
 	                     (https://www.minecraft.net/eula) and Privacy Policy
-	  --out=DIR          folder which gets structures/ and loot_tables/ (default:
-	                     <repository>). For a server use
+	  --out=DIR          folder which gets structures/, loot_tables/ and features/
+	                     (default: <repository>). For a server use
 	                     <data>/plugin_data/CubiomesGenerator
-	  --force            replace previously fetched structures/ and loot_tables/
+	  --force            replace previously fetched structures/, loot_tables/ and features/
 
 	TEXT);
 }
@@ -102,6 +102,48 @@ function latestServerUrl() : string{
 }
 
 /**
+ * Unpacks a Bedrock .brarchive container (16-byte header + 256-byte entries).
+ *
+ * @return array<string, string> filename => raw bytes
+ */
+function unpackBrarchive(string $data) : array{
+	$len = strlen($data);
+	if($len < 16 || substr($data, 0, 8) !== "\x7d\x27\x25\xb1\xa0\x52\x70\x26"){
+		fail("invalid .brarchive header");
+	}
+	/** @var array{count: int, ver: int} $header */
+	$header = unpack("Vcount/Vver", $data, 8);
+	if($header["ver"] !== 1){
+		fail("unsupported .brarchive version {$header["ver"]}");
+	}
+	$count = $header["count"];
+	$base = 16 + $count * 256;
+	if($count < 0 || $base > $len){
+		fail("truncated .brarchive entry table");
+	}
+	$out = [];
+	for($i = 0; $i < $count; ++$i){
+		$off = 16 + $i * 256;
+		$nameLen = ord($data[$off]);
+		if($nameLen < 1 || $nameLen > 247){
+			fail("invalid .brarchive filename length at entry $i");
+		}
+		$name = substr($data, $off + 1, $nameLen);
+		if(str_contains($name, "/") || str_contains($name, "\\") || str_contains($name, "\0") || str_contains($name, ":") || $name === "." || $name === ".."){
+			fail("unsafe .brarchive filename: $name");
+		}
+		/** @var array{rel: int, size: int} $meta */
+		$meta = unpack("Vrel/Vsize", $data, $off + 248);
+		$start = $base + $meta["rel"];
+		if($start < $base || $meta["size"] < 0 || $start + $meta["size"] > $len){
+			fail("truncated .brarchive entry payload: $name");
+		}
+		$out[$name] = substr($data, $start, $meta["size"]);
+	}
+	return $out;
+}
+
+/**
  * Where a file inside a BDS tree belongs.
  *
  * @return array{string, string}|null [behaviour pack, path below the destination]
@@ -123,46 +165,114 @@ function classify(string $path) : ?array{
 	return [$m[1], $m[2]];
 }
 
+/**
+ * Classifies BDS feature files (plain definitions/features/*.json or packed
+ * behavior_packs/vanilla* /__brarchive/features.brarchive).
+ *
+ * @return array{string, string}|null [pack name ("" for definitions/), "plain"|"brarchive"]
+ */
+function classifyFeature(string $path) : ?array{
+	$path = str_replace("\\", "/", $path);
+	if(preg_match('~(?:^|/)definitions/features/([a-zA-Z0-9_.-]+\.json)$~D', $path, $m) === 1){
+		return ["", $m[1]];
+	}
+	if(preg_match('~(?:^|/)behavior_packs/(vanilla(?:_[0-9][0-9.]*)?)/__brarchive/features\.brarchive$~D', $path, $m) === 1){
+		return [$m[1], "__brarchive"];
+	}
+	return null;
+}
+
 /** Newer packs override files of older ones; "vanilla" is the base. */
 function comparePacks(string $a, string $b) : int{
+	if($a === "" || $b === ""){
+		return $a === $b ? 0 : ($a === "" ? -1 : 1);
+	}
 	return version_compare(substr($a, 8) ?: "0", substr($b, 8) ?: "0");
 }
 
 /** @return array<string, Closure() : string> relative path => reader */
 function collectFromZip(ZipArchive $zip) : array{
 	$packs = [];
+	$featurePacks = [];
 	for($i = 0; $i < $zip->numFiles; ++$i){
 		$stat = $zip->statIndex($i);
-		if($stat === false || ($match = classify($stat["name"])) === null){
+		if($stat === false){
 			continue;
 		}
-		if($stat["size"] > MAX_TEMPLATE_BYTES){
-			fail("{$stat["name"]} is implausibly large");
+		if(($match = classify($stat["name"])) !== null){
+			if($stat["size"] > MAX_TEMPLATE_BYTES){
+				fail("{$stat["name"]} is implausibly large");
+			}
+			$packs[$match[0]][$match[1]] = static function() use ($zip, $i) : string{
+				$data = $zip->getFromIndex($i);
+				return $data !== false ? $data : fail("cannot read entry $i of the archive");
+			};
+			continue;
 		}
-		$packs[$match[0]][$match[1]] = static function() use ($zip, $i) : string{
-			$data = $zip->getFromIndex($i);
-			return $data !== false ? $data : fail("cannot read entry $i of the archive");
-		};
+		if(($fmatch = classifyFeature($stat["name"])) !== null){
+			if($stat["size"] > MAX_TEMPLATE_BYTES){
+				fail("{$stat["name"]} is implausibly large");
+			}
+			if($fmatch[1] === "__brarchive"){
+				$data = $zip->getFromIndex($i);
+				if($data === false){
+					fail("cannot read entry $i of the archive");
+				}
+				foreach(unpackBrarchive($data) as $fname => $payload){
+					if(str_ends_with($fname, ".json")){
+						$featurePacks[$fmatch[0]]["features/$fname"] = static fn() : string => $payload;
+					}
+				}
+			}else{
+				$featurePacks[$fmatch[0]]["features/{$fmatch[1]}"] = static function() use ($zip, $i) : string{
+					$data = $zip->getFromIndex($i);
+					return $data !== false ? $data : fail("cannot read entry $i of the archive");
+				};
+			}
+		}
 	}
 	uksort($packs, comparePacks(...));
-	return array_merge(...array_values($packs ?: [[]]));
+	uksort($featurePacks, comparePacks(...));
+	return array_merge(
+		...array_values($packs ?: [[]]),
+		...array_values($featurePacks ?: [[]])
+	);
 }
 
 /** @return array<string, Closure() : string> */
 function collectFromDirectory(string $root) : array{
 	$packs = [];
+	$featurePacks = [];
 	$files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
 	/** @var SplFileInfo $file */
 	foreach($files as $file){
 		//the folder may be the server root, behavior_packs/ or a single pack
 		$full = str_replace("\\", "/", (string) $file->getRealPath());
-		if($file->isLink() || !$file->isFile() || ($match = classify($full)) === null){
+		if($file->isLink() || !$file->isFile()){
 			continue;
 		}
-		$packs[$match[0]][$match[1]] = static fn() : string => (string) file_get_contents($full);
+		if(($match = classify($full)) !== null){
+			$packs[$match[0]][$match[1]] = static fn() : string => (string) file_get_contents($full);
+			continue;
+		}
+		if(($fmatch = classifyFeature($full)) !== null){
+			if($fmatch[1] === "__brarchive"){
+				foreach(unpackBrarchive((string) file_get_contents($full)) as $fname => $payload){
+					if(str_ends_with($fname, ".json")){
+						$featurePacks[$fmatch[0]]["features/$fname"] = static fn() : string => $payload;
+					}
+				}
+			}else{
+				$featurePacks[$fmatch[0]]["features/{$fmatch[1]}"] = static fn() : string => (string) file_get_contents($full);
+			}
+		}
 	}
 	uksort($packs, comparePacks(...));
-	return array_merge(...array_values($packs ?: [[]]));
+	uksort($featurePacks, comparePacks(...));
+	return array_merge(
+		...array_values($packs ?: [[]]),
+		...array_values($featurePacks ?: [[]])
+	);
 }
 
 function removeTree(string $dir) : void{
@@ -194,7 +304,7 @@ if(basename($out) === "structures"){
 	fail("--out is now the folder which contains structures/, use --out=" . dirname($out));
 }
 //only folders this script created may be replaced
-foreach(["structures", "loot_tables"] as $name){
+foreach(["structures", "loot_tables", "features"] as $name){
 	$dir = "$out/$name";
 	if(file_exists($dir) && !(is_dir($dir) && count(scandir($dir)) === 2)){
 		if(!isset($options["force"])){
@@ -251,8 +361,10 @@ if($templates === []){
 }
 
 foreach($templates as $relative => $read){
-	//loot table paths already start with "loot_tables/", everything else is a structure
-	$target = str_starts_with($relative, "loot_tables/") ? "$staging/$relative" : "$staging/structures/$relative";
+	//loot_tables/ and features/ already carry their prefix; everything else is a structure
+	$target = (str_starts_with($relative, "loot_tables/") || str_starts_with($relative, "features/"))
+		? "$staging/$relative"
+		: "$staging/structures/$relative";
 	if(!is_dir(dirname($target)) && !mkdir(dirname($target), 0777, true)){
 		fail("cannot create " . dirname($target));
 	}
@@ -260,7 +372,7 @@ foreach($templates as $relative => $read){
 		fail("cannot write $target");
 	}
 }
-foreach(["structures", "loot_tables"] as $name){
+foreach(["structures", "loot_tables", "features"] as $name){
 	if(!is_dir("$staging/$name")){
 		continue;
 	}
@@ -270,4 +382,4 @@ foreach(["structures", "loot_tables"] as $name){
 		fail("cannot move the files to $out/$name");
 	}
 }
-echo count($templates) . " files (structure templates and village loot) extracted to $out\n";
+echo count($templates) . " files (structure templates, village loot and features) extracted to $out\n";

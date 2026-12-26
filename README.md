@@ -36,7 +36,7 @@ php bin/fetch-structures.php --source=/path/to/bedrock-server.zip --out=...
 ```
 
 `--accept-eula` means you agree to the Minecraft EULA. `--version=X.Y.Z.W` selects a specific server version;
-`--force` replaces previously extracted files. Without `--out`, files are written to `structures/` and `loot_tables/` in the repository (listed in `.gitignore`). Restart the server afterward. The plugin works without structures if no templates are installed.
+`--force` replaces previously extracted files. Without `--out`, files are written to `structures/`, `loot_tables/`, and `features/` in the repository (listed in `.gitignore`). Restart the server afterward. The plugin works without structures or tree features if none are installed.
 
 In BDS, overworld structures are stored as Java-format `.nbt`; `.mcstructure` contains only a few mobs.
 The parser reads both formats (`.mcstructure` versions 1 and 2).
@@ -100,7 +100,7 @@ static generateLoot(string $lootTable, int $lootSeed, int $mcVersion = Cubiomes\
 static javaToBedrockBiome(int $id): int          // unknown IDs -> plains
 ```
 
-Version constants: `Cubiomes\MC_1_13` through `Cubiomes\MC_1_21_11` (aliased as `Cubiomes\MC_1_21`, default) and `Cubiomes\MC_26_1`..`Cubiomes\MC_26_4` (`Cubiomes\MC_NEWEST`). Dimension constants: `Cubiomes\DIM_NETHER`, `Cubiomes\DIM_OVERWORLD`, `Cubiomes\DIM_END`. Generator flags: `Cubiomes\LARGE_BIOMES`, `Cubiomes\FORCE_OCEAN_VARIANTS`. Quad constellation constants: `Cubiomes\CST_NONE`, `Cubiomes\CST_IDEAL`, `Cubiomes\CST_CLASSIC`, `Cubiomes\CST_NORMAL`, `Cubiomes\CST_BARELY`. All constants are also exposed on `Cubiomes\WorldGenerator`.
+Version constants: `Cubiomes\MC_1_13` through `Cubiomes\MC_1_21_11` (aliased as `Cubiomes\MC_1_21`, default) and `Cubiomes\MC_26_1`..`Cubiomes\MC_26_4` (`Cubiomes\MC_NEWEST`). Dimension constants: `Cubiomes\DIM_NETHER`, `Cubiomes\DIM_OVERWORLD`, `Cubiomes\DIM_END`. Generator flags: `Cubiomes\LARGE_BIOMES`, `Cubiomes\FORCE_OCEAN_VARIANTS`, `Cubiomes\NO_TREES` (skips built-in C trees so the plugin can place BDS tree features instead). Quad constellation constants: `Cubiomes\CST_NONE`, `Cubiomes\CST_IDEAL`, `Cubiomes\CST_CLASSIC`, `Cubiomes\CST_NORMAL`, `Cubiomes\CST_BARELY`. All constants are also exposed on `Cubiomes\WorldGenerator`.
 
 Required block map keys: `air stone deepslate bedrock water grass dirt sand gravel snow`
 (`snow` is the snow layer). Optional keys (fallbacks are used if absent): `snow_block ice packed_ice lava

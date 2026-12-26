@@ -189,7 +189,7 @@ PHP_METHOD(Cubiomes_WorldGenerator, __construct)
                                   (int) DIM_NETHER, (int) DIM_OVERWORLD, (int) DIM_END);
         RETURN_THROWS();
     }
-    if ((flags & ~(LARGE_BIOMES | FORCE_OCEAN_VARIANTS)) != 0) {
+    if ((flags & ~(LARGE_BIOMES | FORCE_OCEAN_VARIANTS | CB_FLAG_NO_TREES)) != 0) {
         zend_argument_value_error(5, "contains unsupported generator flags");
         RETURN_THROWS();
     }
@@ -1181,6 +1181,7 @@ static PHP_MINIT_FUNCTION(cubiomes)
         {"MC_26_4", MC_26_4}, {"MC_NEWEST", MC_NEWEST},
         {"DIM_NETHER", DIM_NETHER}, {"DIM_OVERWORLD", DIM_OVERWORLD}, {"DIM_END", DIM_END},
         {"LARGE_BIOMES", LARGE_BIOMES}, {"FORCE_OCEAN_VARIANTS", FORCE_OCEAN_VARIANTS},
+        {"NO_TREES", CB_FLAG_NO_TREES},
         {"CST_NONE", CST_NONE}, {"CST_IDEAL", CST_IDEAL}, {"CST_CLASSIC", CST_CLASSIC},
         {"CST_NORMAL", CST_NORMAL}, {"CST_BARELY", CST_BARELY},
     };

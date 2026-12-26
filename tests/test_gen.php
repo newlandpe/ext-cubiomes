@@ -231,4 +231,48 @@ $mc117 = new WorldGenerator(12345, $map, Cubiomes\MC_1_17, Cubiomes\DIM_OVERWORL
 [$b117, ] = $mc117->generateChunk(0, 0);
 check(array_keys($b117) === range(0, 15), "1.17 Overworld with underwater carvers and DeepslateOre generates");
 
+$noTrees = new WorldGenerator(12345, $map, Cubiomes\MC_1_21, Cubiomes\DIM_OVERWORLD, Cubiomes\NO_TREES);
+check(WorldGenerator::NO_TREES === Cubiomes\NO_TREES && Cubiomes\NO_TREES === 256, "NO_TREES constant exposed");
+$forestChunk = null;
+for($cx = -20; $cx <= 20 && $forestChunk === null; ++$cx){
+	for($cz = -20; $cz <= 20; ++$cz){
+		[$bDef, ] = $normal->generateChunk($cx, $cz);
+		$hasTree = false;
+		foreach($bDef as $arr){
+			foreach($arr->getPalette() as $id){
+				if(in_array($nameOf[$id], $logs, true) || in_array($nameOf[$id], $leaves, true)){
+					$hasTree = true;
+					break 2;
+				}
+			}
+		}
+		if($hasTree){
+			$forestChunk = [$cx, $cz];
+			break;
+		}
+	}
+}
+check($forestChunk !== null, "found chunk with built-in trees");
+if($forestChunk !== null){
+	[$bNo, ] = $noTrees->generateChunk($forestChunk[0], $forestChunk[1]);
+	$foundTree = false;
+	foreach($bNo as $arr){
+		foreach($arr->getPalette() as $id){
+			if(in_array($nameOf[$id], $logs, true) || in_array($nameOf[$id], $leaves, true)){
+				$foundTree = true;
+				break 2;
+			}
+		}
+	}
+	check(!$foundTree, "NO_TREES suppresses all logs and leaves");
+	[$bDef, ] = $normal->generateChunk($forestChunk[0], $forestChunk[1]);
+	$stoneMatch = true;
+	for($x = 0; $x < 16 && $stoneMatch; ++$x){
+		for($z = 0; $z < 16 && $stoneMatch; ++$z){
+			$stoneMatch = $bDef[-4]->get($x, 10, $z) === $bNo[-4]->get($x, 10, $z);
+		}
+	}
+	check($stoneMatch, "NO_TREES preserves underlying terrain");
+}
+
 finish();

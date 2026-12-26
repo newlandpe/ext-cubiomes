@@ -47,7 +47,7 @@ void terrain_init(TerrainGen *tg, uint64_t seed, int mc, int dim, int flags)
         tg->subchunks = 8;
     }
 
-    setupTerrainNoise(&tg->tn, mc, flags);
+    setupTerrainNoise(&tg->tn, mc, flags & (LARGE_BIOMES | FORCE_OCEAN_VARIANTS));
     initTerrainNoise(&tg->tn, seed, dim);
 
     if (dim == DIM_OVERWORLD) {
@@ -807,6 +807,8 @@ void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int 
 
     apply_carvers(tg, out, &area, heights, chunk_x, chunk_z);
     cb_place_ores(tg, out, &area);
-    cb_place_trees(tg, out, &area);
+    if ((tg->flags & CB_FLAG_NO_TREES) == 0) {
+        cb_place_trees(tg, out, &area);
+    }
     cb_place_plants(tg, out, &area);
 }

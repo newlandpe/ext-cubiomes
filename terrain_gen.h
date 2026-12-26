@@ -49,6 +49,9 @@ typedef enum {
 
 #define CB_REQUIRED_BLOCKS CB_SNOW_BLOCK
 
+/* Extension-only generator flag; kept outside cubiomes' LARGE_BIOMES / FORCE_OCEAN_VARIANTS bits. */
+#define CB_FLAG_NO_TREES 0x100
+
 #define CB_COLUMN_INDEX(x, z) ((((x) << 4) | (z)) * CB_HEIGHT)
 
 typedef struct {

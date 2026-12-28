@@ -101,7 +101,7 @@ foreach($coords as [$cx, $cz]){
 				$counts[$n] = ($counts[$n] ?? 0) + 1;
 				$deepslateRule = $deepslateRule && !($n === "deepslate" && $y >= 0) && !($n === "stone" && $y < 0)
 					&& !(str_ends_with($n, "_ore") && str_starts_with($n, "deepslate_") !== ($y < 0));
-				$waterRule = $waterRule && !(($n === "water" || $n === "ice") && ($y > 62 || $y <= $h));
+				$waterRule = $waterRule && !($n === "ice" && ($y !== 62 || $y <= $h));
 				if($y > $h + 1){
 					$surface = $surface && ($n === "air" || $y <= 62 || $feature);
 				}
@@ -125,7 +125,7 @@ check($shape, "24 block + 24 biome PalettedBlockArrays keyed -4..19 with exact w
 check($snowRule, "no snow layer floating over air");
 check($bedrockFloor, "bedrock floor at y=-64");
 check($deepslateRule, "deepslate below y=0, stone only at y>=0");
-check($waterRule, "water/ice only above the terrain and at y<=62");
+check($waterRule, "ice only at sea level (y=62) above the terrain");
 check($surface, "nothing but water, snow, trees and plants above the surface height");
 check($biomeMismatch <= $biomeTotal / 500, "biomes agree with direct cubiomes sampling ($biomeMismatch/$biomeTotal differ)");
 $ratio = $carved / max(1, $underground);

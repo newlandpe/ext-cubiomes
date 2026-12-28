@@ -14,7 +14,7 @@ if test "$PHP_CUBIOMES" != "no"; then
   CUBIOMES_CFLAGS="-std=gnu11 -O3 -fwrapv -fvisibility=hidden"
 
   PHP_NEW_EXTENSION(cubiomes,
-    php_cubiomes.c chunk_packer.c terrain_gen.c features.c structures.c loot_gen.c seed_finder.c \
+    php_cubiomes.c chunk_packer.c terrain_gen.c aquifer.c features.c structures.c loot_gen.c seed_finder.c \
     cubiomes/noise.c cubiomes/biomes.c cubiomes/layers.c \
     cubiomes/biomenoise.c cubiomes/generator.c cubiomes/finders.c cubiomes/quadbase.c \
     cubiomes/terrainnoise.c cubiomes/carver.c cubiomes/sin.c \

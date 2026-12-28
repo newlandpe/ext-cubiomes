@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 
+#include "aquifer.h"
 #include "cubiomes/carver.h"
 #include "cubiomes/terrainnoise.h"
 
@@ -65,6 +66,7 @@ typedef struct {
     CanyonCarverConfig canyon_cfg, underwater_canyon_cfg;
     int has_cave, has_extra_cave, has_nether_cave, has_canyon;
     int has_ocean_cave, has_underwater_cave, has_underwater_canyon;
+    CbAquiferParams aquifer;
 } TerrainGen;
 
 /* Per-chunk scratch and output buffers. */

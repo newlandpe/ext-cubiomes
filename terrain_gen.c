@@ -442,7 +442,11 @@ static void fill_column(const TerrainGen *tg, uint8_t *col, const uint8_t *solid
         }
     }
 
-    for (int y = height + 1; y <= CB_SEA_LEVEL; y++) {
+    /* An open shaft far inland is a cave mouth, not a water body: it stays dry
+     * unless the sea is near or the bottom is close to the preliminary surface. */
+    const int open_water = tg->tn.g.mc < MC_1_18 || floor_y <= CB_SEA_LEVEL
+        || height >= samplePreliminarySurfaceLevel(&tg->tn, x & ~3, z & ~3) - 8;
+    for (int y = height + 1; open_water && y <= CB_SEA_LEVEL; y++) {
         col[y - min_y] = (s.cold && y == CB_SEA_LEVEL) ? CB_ICE : CB_WATER;
     }
 

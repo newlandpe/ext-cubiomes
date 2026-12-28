@@ -372,14 +372,32 @@ CbSurface cb_surface_for(int biome)
     return s;
 }
 
+/* Lowest y of a column that takes global sea water even under solid blocks.
+ * Follows vanilla's aquifer: sample the preliminary surface around the column;
+ * if any sample lies below sea level, the sea reaches down to about it. */
+static int flood_floor(const TerrainGen *tg, int x, int z)
+{
+    static const int off[13][2] = {
+        {0,0},{-2,-1},{-1,-1},{0,-1},{1,-1},{-3,0},{-2,0},{-1,0},{1,0},
+        {-2,1},{-1,1},{0,1},{1,1}};
+    int low = 1000;
+    for (int i = 0; i < 13; i++) {
+        const int p = samplePreliminarySurfaceLevel(&tg->tn,
+            (x & ~3) + off[i][0] * 16, (z & ~3) + off[i][1] * 16) + 8;
+        if (p < low) low = p;
+    }
+    return low <= CB_SEA_LEVEL ? low - 12 : CB_SEA_LEVEL + 1;
+}
+
 static void fill_column(const TerrainGen *tg, uint8_t *col, const uint8_t *solid,
-                        int x, int z, int height, int biome)
+                        int x, int z, int height, int biome, int floor_y)
 {
     CbSurface s = cb_surface_for(biome);
     const int min_y = tg->min_y;
     const int lava_level = min_y < 0 ? LAVA_LEVEL : LEGACY_LAVA_LEVEL;
     const int bedrock_top = min_y + 4;
-    const int submerged = height < CB_SEA_LEVEL;
+    int submerged = height < CB_SEA_LEVEL;
+    int top = height;   /* top of the current solid run */
     int depth = -1;
 
     for (int y = height; y >= min_y; y--) {
@@ -387,15 +405,21 @@ static void fill_column(const TerrainGen *tg, uint8_t *col, const uint8_t *solid
             depth = -1;
             if (y <= lava_level && y > min_y) {
                 col[y - min_y] = CB_LAVA;
+            } else if (y <= CB_SEA_LEVEL && y >= floor_y) {
+                col[y - min_y] = CB_WATER;
             }
             continue;
         }
         depth++;
+        if (depth == 0) {
+            top = y;
+            submerged = y < height ? col[y + 1 - min_y] == CB_WATER : height < CB_SEA_LEVEL;
+        }
 
         uint8_t b = (min_y < 0 && y < 0) ? CB_DEEPSLATE : CB_STONE;
         if (min_y >= 0 || y >= 0) {
             if (depth <= s.depth && (y >= height - 24 || y >= CB_SEA_LEVEL)) {
-                if (submerged && y >= height - s.depth) {
+                if (submerged && y >= top - s.depth) {
                     b = s.under_water;
                 } else if (!submerged || y >= CB_SEA_LEVEL) {
                     b = depth == 0 ? s.top : s.filler;
@@ -446,7 +470,8 @@ static int touches_water(const TerrainGen *tg, CbArea *area, int lx, int y, int 
 }
 
 static void apply_carvers(const TerrainGen *tg, TerrainChunk *out, CbArea *area,
-                          const int heights[16][16], int chunk_x, int chunk_z)
+                          const int heights[16][16], const int floors[16][16],
+                          int chunk_x, int chunk_z)
 {
     const int has_uw = tg->tn.g.mc < MC_1_18
         && (tg->has_ocean_cave || tg->has_underwater_cave || tg->has_underwater_canyon);
@@ -484,14 +509,15 @@ static void apply_carvers(const TerrainGen *tg, TerrainChunk *out, CbArea *area,
             continue;
         }
         const int h = heights[lx][lz];
-        if (p.y >= h || touches_water(tg, area, lx, p.y, lz)) {
+        const int flooded = tg->tn.g.mc >= MC_1_18 && p.y <= CB_SEA_LEVEL && p.y >= floors[lx][lz];
+        if (p.y >= h || (!flooded && touches_water(tg, area, lx, p.y, lz))) {
             continue;
         }
         uint8_t *b = &out->blocks[CB_COLUMN_INDEX(lx, lz) + p.y - min_y];
         if (*b == CB_AIR || *b == CB_LAVA || *b == CB_WATER || *b == CB_ICE || *b == CB_BEDROCK) {
             continue;
         }
-        *b = p.y <= lava_level ? CB_LAVA : CB_AIR;
+        *b = p.y <= lava_level ? CB_LAVA : flooded ? CB_WATER : CB_AIR;
     }
 
     freePos3List(&carved);
@@ -777,6 +803,8 @@ void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int 
     const int interp = tg->tn.g.mc >= MC_1_18 ? INTERP_1_18 : INTERP_PRE_1_18;
     const int col_blocks = ymax * CB_CELL_H;
 
+    int floors[16][16];
+    const int min_y_legacy = tg->min_y;  /* before 1.18 the noise stage floods everything */
     memset(out->blocks, CB_AIR, sizeof(out->blocks));
     for (int x = 0; x < 16; x++) {
         const int ci = (x >> 2) + CB_LATTICE_PAD;
@@ -801,11 +829,13 @@ void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int 
             area.has_h[x + CB_FEATURE_MARGIN][z + CB_FEATURE_MARGIN] = 1;
 
             uint8_t *col = out->blocks + CB_COLUMN_INDEX(x, z);
-            fill_column(tg, col, col_solid, bx + x, bz + z, h, cb_area_biome(tg, &area, x, h, z));
+            const int floor_y = tg->tn.g.mc >= MC_1_18 ? flood_floor(tg, bx + x, bz + z) : min_y_legacy;
+            floors[x][z] = floor_y;
+            fill_column(tg, col, col_solid, bx + x, bz + z, h, cb_area_biome(tg, &area, x, h, z), floor_y);
         }
     }
 
-    apply_carvers(tg, out, &area, heights, chunk_x, chunk_z);
+    apply_carvers(tg, out, &area, heights, floors, chunk_x, chunk_z);
     cb_place_ores(tg, out, &area);
     if ((tg->flags & CB_FLAG_NO_TREES) == 0) {
         cb_place_trees(tg, out, &area);

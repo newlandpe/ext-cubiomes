@@ -103,7 +103,8 @@ foreach($coords as [$cx, $cz]){
 					&& !(str_ends_with($n, "_ore") && str_starts_with($n, "deepslate_") !== ($y < 0));
 				$waterRule = $waterRule && !($n === "ice" && ($y !== 62 || $y <= $h));
 				if($y > $h + 1){
-					$surface = $surface && ($n === "air" || $y <= 62 || $feature);
+					// Sea-level aquifer barriers can reach y=63 (with snow at y=64) above pre-aquifer surface height.
+					$surface = $surface && ($n === "air" || $y <= 64 || $feature);
 				}
 				if($y > -60 && $y <= $h){
 					++$underground;

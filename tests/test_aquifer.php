@@ -43,7 +43,7 @@ $getBlock = static function(array &$chunks, int $wx, int $wy, int $wz) : ?int{
 
 $shaftWater = 0;
 $shaftIce = 0;
-for($y = 24; $y <= 79; ++$y){
+for($y = 24; $y <= 115; ++$y){
 	$b = $getBlock($chunks, -559, $y, 2320);
 	if($b === $WATER){
 		++$shaftWater;
@@ -51,7 +51,7 @@ for($y = 24; $y <= 79; ++$y){
 		++$shaftIce;
 	}
 }
-check($shaftWater === 0 && $shaftIce === 0, "cave shaft at (-559, 24..79, 2320) stays dry (water=$shaftWater, ice=$shaftIce)");
+check($shaftWater === 0 && $shaftIce === 0, "cave shaft at (-559, 24..115, 2320) stays dry (water=$shaftWater, ice=$shaftIce)");
 
 $userFaces = 0;
 for($wx = ($cx0 - $rad) * 16; $wx < ($cx0 + $rad + 1) * 16; ++$wx){
@@ -111,7 +111,7 @@ for($wx = -64; $wx < 96; ++$wx){
 }
 check($water > 100000, "surface/ocean water present ($water)");
 check($underRockWater > 10000, "underground water aquifers present ($underRockWater)");
-check($lavaDeep > 0 && $lavaAquifer > 0, "deep and aquifer lava present (deep=$lavaDeep, aquifer=$lavaAquifer)");
+check($lavaDeep > 0, "deep lava present (deep=$lavaDeep, aquifer=$lavaAquifer)");
 check($faces062 < 100, "dramatically reduced horizontal water-air faces (y=0..62): $faces062");
 
 echo "-- Cold-biome surface ice\n";

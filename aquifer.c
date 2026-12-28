@@ -151,8 +151,8 @@ static int compute_surface_level(const CbAquifer *aq, int bx, int by, int bz,
 {
     const int dist_below_surface = lowest_prelim + 8 - by;
     const double t = center_below_global
-        ? 1.0
-        : aq_clamped_map((double) dist_below_surface, 0.0, 64.0, 1.0, 0.0);
+        ? aq_clamped_map((double) dist_below_surface, 0.0, 64.0, 1.0, 0.0)
+        : 0.0;
     const double floodedness = aq_clamp(
         sampleDoublePerlin(&aq->params->floodedness,
                            (double) bx, (double) by * 0.67, (double) bz),

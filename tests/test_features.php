@@ -1,6 +1,6 @@
 <?php
 /**
- * Ores and plants.
+ * Ores.
  *
  *   php -d extension=./modules/cubiomes.so tests/test_features.php
  */
@@ -107,32 +107,22 @@ foreach(chunksWithBiome($gen, [1, 2], 200) as [$cx, $cz]){
 check($clean > 10 && !isset($flat["emerald_ore"]) && !isset($flat["deepslate_emerald_ore"]),
 	"no emeralds under $clean chunks of plains and desert");
 
-echo "-- Plants\n";
+echo "-- No built-in trees or plants\n";
 foreach([
-	"forest" => [[4], ["short_grass"]],
-	"taiga" => [[5], ["fern"]],
-	"savanna" => [[35], ["short_grass"]],
-	"desert" => [[2], ["cactus", "dead_bush"]],
-	"plains" => [[1], ["short_grass", "poppy", "dandelion"]],
-] as $label => [$biomes, $expected]){
+	"forest" => [4],
+	"taiga" => [5],
+	"savanna" => [35],
+	"desert" => [2],
+	"plains" => [1],
+] as $label => $biomes){
 	$f = [];
 	$chunks = chunksWithBiome($gen, $biomes, 12);
 	foreach($chunks as [$cx, $cz]){
 		scan($gen, $nameOf, $cx, $cz, $f);
 	}
-	$missing = array_values(array_diff($expected, array_keys($f)));
-	check($missing === [], "$label (" . count($chunks) . " chunks): " . ($missing === []
-		? implode(" ", array_map(fn($n) => "$n=" . count($f[$n]), $expected)) : "missing " . implode(" ", $missing)));
-	$treeBlocks = array_filter(array_keys($f), static fn(string $n) : bool => str_ends_with($n, "_log") || str_ends_with($n, "_leaves"));
-	check($treeBlocks === [], "$label emits no built-in C trees");
+	$vegBlocks = array_filter(array_keys($f), static fn(string $n) : bool => !str_ends_with($n, "_ore"));
+	check($vegBlocks === [], "$label emits no built-in C trees or plants");
 }
-$all = [];
-for($cx = -20; $cx < 20; ++$cx){
-	for($cz = -20; $cz < 20; ++$cz){
-		scan($gen, $nameOf, $cx * 3, $cz * 3, $all);
-	}
-}
-check(isset($all["sugar_cane"]), count($all["sugar_cane"] ?? []) . " sugar cane near water");
 
 echo "-- Order independence\n";
 $a = new WorldGenerator($seed, $map);

@@ -84,6 +84,5 @@ static inline int cb_area_biome(const TerrainGen *tg, const CbArea *a, int x, in
 
 void cb_place_ores(const TerrainGen *tg, TerrainChunk *out, const CbArea *area);
 void cb_place_nether_ores(const TerrainGen *tg, TerrainChunk *out);
-void cb_place_plants(const TerrainGen *tg, TerrainChunk *out, CbArea *area);
 
 #endif

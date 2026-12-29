@@ -1,5 +1,5 @@
 /*
- * Ores and plants.
+ * Ores.
  *
  * Seamlessness: ore veins cross chunk borders, so each chunk replays every
  * feature that may reach it, including those rooted outside of it. Where a
@@ -12,20 +12,6 @@
 #include "cubiomes/finders.h"
 #include "cubiomes/features/ore.h"
 #include "terrain_internal.h"
-
-typedef struct {
-    uint64_t state;
-} Rng;
-
-static inline uint32_t rng_next(Rng *r)
-{
-    return (uint32_t) (cb_mix(r->state += 0x9E3779B97F4A7C15ULL) >> 32);
-}
-
-static inline int rng_int(Rng *r, int bound)
-{
-    return (int) (rng_next(r) % (uint32_t) bound);
-}
 
 /* ---- ores --------------------------------------------------------------- */
 
@@ -370,117 +356,4 @@ void cb_place_ores(const TerrainGen *tg, TerrainChunk *out, const CbArea *area)
         }
     }
     freePos3List(&pos3s);
-}
-
-/* ---- plants ------------------------------------------------------------- */
-
-typedef struct {
-    int grass, fern, flower, dead_bush, cactus, cane;   /* per mille */
-} Flora;
-
-static Flora flora_for(int biome)
-{
-    Flora f = {40, 0, 5, 0, 0, 60};
-
-    switch (biome) {
-        case plains: case sunflower_plains: case meadow:
-            f.grass = 220; f.flower = 25; break;
-        case flower_forest:
-            f.grass = 150; f.flower = 200; break;
-        case savanna: case savanna_plateau: case shattered_savanna: case shattered_savanna_plateau:
-            f.grass = 300; f.flower = 3; break;
-        case jungle: case jungle_hills: case jungle_edge: case modified_jungle:
-        case modified_jungle_edge: case bamboo_jungle: case bamboo_jungle_hills:
-            f.grass = 200; f.fern = 120; f.cane = 120; break;
-        case taiga: case taiga_hills: case taiga_mountains: case snowy_taiga:
-        case snowy_taiga_hills: case snowy_taiga_mountains: case giant_tree_taiga:
-        case giant_tree_taiga_hills: case giant_spruce_taiga: case giant_spruce_taiga_hills:
-            f.grass = 30; f.fern = 130; f.flower = 2; break;
-        case swamp: case swamp_hills:
-            f.grass = 80; f.cane = 200; break;
-        case desert: case desert_hills: case desert_lakes:
-            f = (Flora) {0, 0, 0, 12, 10, 100}; break;
-        case badlands: case badlands_plateau: case eroded_badlands: case wooded_badlands_plateau:
-            f = (Flora) {0, 0, 0, 15, 4, 40}; break;
-        default:
-            break;
-    }
-    return f;
-}
-
-static int water_beside(const TerrainGen *tg, CbArea *area, int x, int z)
-{
-    /* any lower neighbour is flooded up to sea level */
-    return cb_area_height(tg, area, x - 1, z) < CB_SEA_LEVEL
-        || cb_area_height(tg, area, x + 1, z) < CB_SEA_LEVEL
-        || cb_area_height(tg, area, x, z - 1) < CB_SEA_LEVEL
-        || cb_area_height(tg, area, x, z + 1) < CB_SEA_LEVEL;
-}
-
-void cb_place_plants(const TerrainGen *tg, TerrainChunk *out, CbArea *area)
-{
-    for (int x = 0; x < 16; x++) {
-        for (int z = 0; z < 16; z++) {
-            uint8_t *col = out->blocks + CB_COLUMN_INDEX(x, z);
-            const int h = cb_area_height(tg, area, x, z);
-            if (h < CB_SEA_LEVEL || h + 5 >= out->min_y + out->height) {
-                continue;
-            }
-            uint8_t *above = col + (h + 1 - out->min_y);
-            const uint8_t ground = col[h - out->min_y];
-            /* nothing may touch a cactus; later columns check earlier ones */
-            if (*above != CB_AIR
-                || (x > 0 && out->blocks[CB_COLUMN_INDEX(x - 1, z) + h + 1 - out->min_y] == CB_CACTUS)
-                || (z > 0 && out->blocks[CB_COLUMN_INDEX(x, z - 1) + h + 1 - out->min_y] == CB_CACTUS)) {
-                continue;
-            }
-            const int grassy = ground == CB_GRASS || ground == CB_PODZOL;
-            const int sandy = ground == CB_SAND || ground == CB_RED_SAND;
-            if (!grassy && !sandy && ground != CB_DIRT) {
-                continue;
-            }
-
-            const int biome = cb_area_biome(tg, area, x, h, z);
-            const Flora f = flora_for(biome);
-            const CbSurface s = cb_surface_for(biome);
-            Rng rng = {pos_hash(tg->seed ^ 0x706C616E74736565ULL, area->bx + x, 1, area->bz + z)};
-            const int roll = rng_int(&rng, 1000);
-
-            if (h == CB_SEA_LEVEL && !s.cold && rng_int(&rng, 1000) < f.cane
-                && water_beside(tg, area, x, z)) {
-                for (int i = 0, n = 1 + rng_int(&rng, 3); i < n && above[i] == CB_AIR; i++) {
-                    above[i] = CB_SUGAR_CANE;
-                }
-                continue;
-            }
-
-            if (sandy) {
-                /* cacti need free sides; staying off the chunk edge lets us
-                 * check them, and a checkerboard keeps cacti apart */
-                if (roll < f.cactus * 2 && x > 0 && x < 15 && z > 0 && z < 15 && ((x + z) & 1) == 0) {
-                    for (int i = 0, n = 1 + rng_int(&rng, 3); i < n; i++) {
-                        const int y = h + 1 + i - out->min_y;
-                        if (out->blocks[CB_COLUMN_INDEX(x - 1, z) + y] != CB_AIR
-                            || out->blocks[CB_COLUMN_INDEX(x + 1, z) + y] != CB_AIR
-                            || out->blocks[CB_COLUMN_INDEX(x, z - 1) + y] != CB_AIR
-                            || out->blocks[CB_COLUMN_INDEX(x, z + 1) + y] != CB_AIR) {
-                            break;
-                        }
-                        /* terrain of columns not yet visited is final already */
-                        above[i] = CB_CACTUS;
-                    }
-                } else if (roll >= 100 && roll < 100 + f.dead_bush) {
-                    *above = CB_DEAD_BUSH;
-                }
-            } else if (grassy) {
-                if (roll < f.flower) {
-                    *above = rng_int(&rng, 2) ? CB_POPPY : CB_DANDELION;
-                } else if (roll < f.flower + f.grass) {
-                    *above = CB_SHORT_GRASS;
-                } else if (roll < f.flower + f.grass + f.fern) {
-                    *above = CB_FERN;
-                }
-            }
-        }
-    }
 }

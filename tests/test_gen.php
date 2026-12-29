@@ -127,7 +127,7 @@ check($snowRule, "no snow layer floating over air");
 check($bedrockFloor, "bedrock floor at y=-64");
 check($deepslateRule, "deepslate below y=0, stone only at y>=0");
 check($waterRule, "ice only at sea level (y=62) above the terrain");
-check($surface, "nothing but water, snow and plants above the surface height");
+check($surface, "nothing but water and snow above the surface height");
 check($biomeMismatch <= $biomeTotal / 500, "biomes agree with direct cubiomes sampling ($biomeMismatch/$biomeTotal differ)");
 $ratio = $carved / max(1, $underground);
 check($ratio > 0.03 && $ratio < 0.25, sprintf("cave volume %.1f%% of underground", $ratio * 100));
@@ -233,20 +233,20 @@ $mc117 = new WorldGenerator(12345, $map, Cubiomes\MC_1_17, Cubiomes\DIM_OVERWORL
 check(array_keys($b117) === range(0, 15), "1.17 Overworld with underwater carvers and DeepslateOre generates");
 
 throws(ValueError::class, fn() => new WorldGenerator(1, $map, Cubiomes\MC_1_21, Cubiomes\DIM_OVERWORLD, 0x100), "removed NO_TREES flag rejected");
-$foundTree = false;
-for($cx = -10; $cx <= 10 && !$foundTree; ++$cx){
+$foundVeg = false;
+for($cx = -10; $cx <= 10 && !$foundVeg; ++$cx){
 	for($cz = -10; $cz <= 10; ++$cz){
 		[$bDef, ] = $normal->generateChunk($cx, $cz);
 		foreach($bDef as $arr){
 			foreach($arr->getPalette() as $id){
-				if(in_array($nameOf[$id], $logs, true) || in_array($nameOf[$id], $leaves, true)){
-					$foundTree = true;
+				if(in_array($nameOf[$id], $logs, true) || in_array($nameOf[$id], $leaves, true) || in_array($nameOf[$id], $plants, true)){
+					$foundVeg = true;
 					break 3;
 				}
 			}
 		}
 	}
 }
-check(!$foundTree, "generateChunk emits no built-in C trees");
+check(!$foundVeg, "generateChunk emits no built-in C trees or plants");
 
 finish();

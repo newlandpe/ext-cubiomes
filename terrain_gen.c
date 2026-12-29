@@ -959,8 +959,5 @@ void terrain_generate(const TerrainGen *tg, TerrainChunk *out, int chunk_x, int 
         apply_carvers(tg, out, &area, heights, NULL, chunk_x, chunk_z);
     }
     cb_place_ores(tg, out, &area);
-    if ((tg->flags & CB_FLAG_NO_TREES) == 0) {
-        cb_place_trees(tg, out, &area);
-    }
     cb_place_plants(tg, out, &area);
 }

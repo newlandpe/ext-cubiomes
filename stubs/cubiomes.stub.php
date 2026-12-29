@@ -39,7 +39,6 @@ const DIM_END = 1;
 
 const LARGE_BIOMES = 1;
 const FORCE_OCEAN_VARIANTS = 4;
-const NO_TREES = 256;
 
 const CST_NONE = 0;
 const CST_IDEAL = 1;
@@ -79,7 +78,6 @@ final class WorldGenerator{
 
 	public const LARGE_BIOMES = 1;
 	public const FORCE_OCEAN_VARIANTS = 4;
-	public const NO_TREES = 256;
 
 	public const CST_NONE = 0;
 	public const CST_IDEAL = 1;

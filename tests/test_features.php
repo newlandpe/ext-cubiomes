@@ -1,6 +1,6 @@
 <?php
 /**
- * Ores, trees and plants.
+ * Ores and plants.
  *
  *   php -d extension=./modules/cubiomes.so tests/test_features.php
  */
@@ -107,16 +107,11 @@ foreach(chunksWithBiome($gen, [1, 2], 200) as [$cx, $cz]){
 check($clean > 10 && !isset($flat["emerald_ore"]) && !isset($flat["deepslate_emerald_ore"]),
 	"no emeralds under $clean chunks of plains and desert");
 
-echo "-- Trees and plants\n";
+echo "-- Plants\n";
 foreach([
-	"forest" => [[4], ["oak_log", "oak_leaves", "short_grass"]],
-	"birch forest" => [[27], ["birch_log", "birch_leaves"]],
-	"taiga" => [[5], ["spruce_log", "spruce_leaves", "fern"]],
-	"jungle" => [[21], ["jungle_log", "jungle_leaves"]],
-	"savanna" => [[35], ["acacia_log", "acacia_leaves", "short_grass"]],
-	"dark forest" => [[29], ["dark_oak_log", "dark_oak_leaves"]],
-	"cherry grove" => [[185], ["cherry_log", "cherry_leaves"]],
-	"mangrove swamp" => [[184], ["mangrove_log", "mangrove_leaves"]],
+	"forest" => [[4], ["short_grass"]],
+	"taiga" => [[5], ["fern"]],
+	"savanna" => [[35], ["short_grass"]],
 	"desert" => [[2], ["cactus", "dead_bush"]],
 	"plains" => [[1], ["short_grass", "poppy", "dandelion"]],
 ] as $label => [$biomes, $expected]){
@@ -128,6 +123,8 @@ foreach([
 	$missing = array_values(array_diff($expected, array_keys($f)));
 	check($missing === [], "$label (" . count($chunks) . " chunks): " . ($missing === []
 		? implode(" ", array_map(fn($n) => "$n=" . count($f[$n]), $expected)) : "missing " . implode(" ", $missing)));
+	$treeBlocks = array_filter(array_keys($f), static fn(string $n) : bool => str_ends_with($n, "_log") || str_ends_with($n, "_leaves"));
+	check($treeBlocks === [], "$label emits no built-in C trees");
 }
 $all = [];
 for($cx = -20; $cx < 20; ++$cx){
@@ -136,42 +133,6 @@ for($cx = -20; $cx < 20; ++$cx){
 	}
 }
 check(isset($all["sugar_cane"]), count($all["sugar_cane"] ?? []) . " sugar cane near water");
-
-echo "-- Seams\n";
-// A canopy that crosses a chunk border must be continued by the neighbour: every
-// leaf block needs a log within reach, possibly in an adjacent chunk.
-$orphans = $leafCount = $edge = 0;
-foreach(chunksWithBiome($gen, [4, 29, 5, 21], 16) as [$cx, $cz]){
-	$area = [];
-	$unused = [];
-	for($dx = -1; $dx <= 1; ++$dx){
-		for($dz = -1; $dz <= 1; ++$dz){
-			foreach(scan($gen, $nameOf, $cx + $dx, $cz + $dz, $unused) as $key => $n){
-				[$x, $y, $z] = array_map("intval", explode(":", $key));
-				$area[($x + $dx * 16) . ":$y:" . ($z + $dz * 16)] = $n;
-			}
-		}
-	}
-	foreach($area as $key => $n){
-		[$x, $y, $z] = array_map("intval", explode(":", $key));
-		if($x < 0 || $x > 15 || $z < 0 || $z > 15 || !str_ends_with($n, "_leaves")){
-			continue;
-		}
-		++$leafCount;
-		$edge += $x === 0 || $x === 15 || $z === 0 || $z === 15 ? 1 : 0;
-		$log = str_replace("_leaves", "_log", $n);
-		$supported = false;
-		for($i = -5; $i <= 5 && !$supported; ++$i){
-			for($k = -5; $k <= 5 && !$supported; ++$k){
-				for($j = -4; $j <= 4 && !$supported; ++$j){
-					$supported = ($area[($x + $i) . ":" . ($y + $j) . ":" . ($z + $k)] ?? "") === $log;
-				}
-			}
-		}
-		$orphans += $supported ? 0 : 1;
-	}
-}
-check($edge > 50 && $orphans === 0, "$leafCount leaves ($edge on chunk edges), $orphans without a log nearby");
 
 echo "-- Order independence\n";
 $a = new WorldGenerator($seed, $map);

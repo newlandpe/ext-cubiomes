@@ -100,7 +100,7 @@ static generateLoot(string $lootTable, int $lootSeed, int $mcVersion = Cubiomes\
 static javaToBedrockBiome(int $id): int          // unknown IDs -> plains
 ```
 
-Version constants: `Cubiomes\MC_1_13` through `Cubiomes\MC_1_21_11` (aliased as `Cubiomes\MC_1_21`, default) and `Cubiomes\MC_26_1`..`Cubiomes\MC_26_4` (`Cubiomes\MC_NEWEST`). Dimension constants: `Cubiomes\DIM_NETHER`, `Cubiomes\DIM_OVERWORLD`, `Cubiomes\DIM_END`. Generator flags: `Cubiomes\LARGE_BIOMES`, `Cubiomes\FORCE_OCEAN_VARIANTS`, `Cubiomes\NO_TREES` (skips built-in C trees so the plugin can place BDS tree features instead). Quad constellation constants: `Cubiomes\CST_NONE`, `Cubiomes\CST_IDEAL`, `Cubiomes\CST_CLASSIC`, `Cubiomes\CST_NORMAL`, `Cubiomes\CST_BARELY`. All constants are also exposed on `Cubiomes\WorldGenerator`.
+Version constants: `Cubiomes\MC_1_13` through `Cubiomes\MC_1_21_11` (aliased as `Cubiomes\MC_1_21`, default) and `Cubiomes\MC_26_1`..`Cubiomes\MC_26_4` (`Cubiomes\MC_NEWEST`). Dimension constants: `Cubiomes\DIM_NETHER`, `Cubiomes\DIM_OVERWORLD`, `Cubiomes\DIM_END`. Generator flags: `Cubiomes\LARGE_BIOMES`, `Cubiomes\FORCE_OCEAN_VARIANTS`. Quad constellation constants: `Cubiomes\CST_NONE`, `Cubiomes\CST_IDEAL`, `Cubiomes\CST_CLASSIC`, `Cubiomes\CST_NORMAL`, `Cubiomes\CST_BARELY`. All constants are also exposed on `Cubiomes\WorldGenerator`.
 
 Required block map keys: `air stone deepslate bedrock water grass dirt sand gravel snow`
 (`snow` is the snow layer). Optional keys (fallbacks are used if absent): `snow_block ice packed_ice lava

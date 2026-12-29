@@ -109,3 +109,7 @@ Contributions are welcome and appreciated! Here's how you can contribute:
 5. Open a Pull Request
 
 Please make sure to update tests as appropriate and adhere to the existing coding style.
+
+## License
+
+This project is licensed under the CSSM Unlimited License v2.0 (CSSM-ULv2). Please note that this is a custom license. See the [LICENSE](LICENSE) file for details.

@@ -95,8 +95,6 @@ static isQuadBase(string $type, int $seed, int $mcVersion = Cubiomes\MC_1_21, in
 static getQuadHutConstellation(int $seed): int
 static scanForQuads(string $type, int $seed, int $regX, int $regZ, int $regW, int $regH, int $mcVersion = Cubiomes\MC_1_21, int $radius = 128, int $limit = 64): array
 static getOptimalAfk(array $positions, int $ax, int $ay, int $az): array
-static generateLoot(string $lootTable, int $lootSeed, int $mcVersion = Cubiomes\MC_1_21): array
-    // each entry: ['item', 'count', 'enchantments', 'effect' => ?['id', 'duration']]
 static javaToBedrockBiome(int $id): int          // unknown IDs -> plains
 ```
 
@@ -121,7 +119,6 @@ php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_ge
 php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_threads.php   # requires pmmpthread
 php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_features.php  # ores, trees, plants
 php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_structures.php
-php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_loot.php
 php -n -d extension=chunkutils2 -d extension=./modules/cubiomes.so tests/test_seed_finder.php
 ```
 
@@ -129,7 +126,7 @@ PocketMine plugin tests and the real-server harness live in [CubiomesGenerator](
 
 ## Exact and approximate behavior
 
-* Climate noise, 3D biomes with 1:1 Voronoi zoom (`voronoiAccess3D`), 3D terrain density (`terrainnoise`), cave/canyon carvers (`carver`), ores and underground rock blobs (`ore`), Overworld fossils (`overworld_fossil`), spawn (`getSpawn`), slime chunks (`isSlimeChunk`), structure positions/variants/pieces, strongholds, and chest loot tables (`loot`) come from `xpple/cubiomes`.
+* Climate noise, 3D biomes with 1:1 Voronoi zoom (`voronoiAccess3D`), 3D terrain density (`terrainnoise`), cave/canyon carvers (`carver`), ores and underground rock blobs (`ore`), Overworld fossils (`overworld_fossil`), spawn (`getSpawn`), slime chunks (`isSlimeChunk`), structure positions/variants/pieces, and strongholds come from `xpple/cubiomes`.
 * Overworld (1.13+), Nether, and End are supported.
 * Aquifers (simplified to sea-level water and lava below Y = -55 in 1.18+ Overworld, Y = 10 in pre-1.18 Overworld, Y = 31 in Nether), surface painting, trees, and plants remain custom approximations, so final blocks **do not** match a Java world 1:1.
 * Trees do not grow near villages, outposts, igloos, shipwrecks, or portals, **even when templates are not installed**.

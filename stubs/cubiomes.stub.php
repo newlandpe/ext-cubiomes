@@ -150,12 +150,6 @@ final class WorldGenerator{
 	public function getVillageHouseList(int $chunkX, int $chunkZ) : array{
 	}
 
-	/**
-	 * @return list<array{item: string, count: int, enchantments: list<array{id: string, level: int}>, effect: ?array{id: string, duration: int}}>
-	 */
-	public static function generateLoot(string $lootTable, int $lootSeed, int $mcVersion = self::MC_1_21) : array{
-	}
-
 	public static function isQuadBase(string $type, int $seed, int $mcVersion = self::MC_1_21, int $radius = 128) : float{
 	}
 

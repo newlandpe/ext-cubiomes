@@ -26,40 +26,6 @@ In the server's `php.ini`: `extension=cubiomes`.
 Plugin source and integration tests are maintained in [CubiomesGenerator](https://github.com/newlandpe/CubiomesGenerator).
 In `server.properties`, set `level-type=cubiomes`. Generator options: empty, `1.18`, `1.19`, `1.20`, or `1.21`.
 
-## Vanilla structures
-
-The templates belong to Mojang, so they are not included in the repository or `.phar`. Each server owner must download them.
-
-```bash
-php bin/fetch-structures.php --accept-eula --out=<data>/plugin_data/CubiomesGenerator
-php bin/fetch-structures.php --source=/path/to/bedrock-server.zip --out=...
-```
-
-`--accept-eula` means you agree to the Minecraft EULA. `--version=X.Y.Z.W` selects a specific server version;
-`--force` replaces previously extracted files. Without `--out`, files are written to `structures/`, `loot_tables/`, and `features/` in the repository (listed in `.gitignore`). Restart the server afterward. The plugin works without structures or tree features if none are installed.
-
-In BDS, overworld structures are stored as Java-format `.nbt`; `.mcstructure` contains only a few mobs.
-The parser reads both formats (`.mcstructure` versions 1 and 2).
-
-| Structure | Placement |
-|---|---|
-| Village | Jigsaw assembly; streets follow the terrain, houses have foundations, and raised walkways cross water |
-| Pillager outpost | Tower and up to three attachments |
-| Ancient city, trail ruins | Underground jigsaw assembly |
-| Igloo | Basement with a 50% chance |
-| Shipwreck, ocean ruins, ruined portal | Single template |
-| Woodland mansion | BDS rooms placed with vanilla layout rules (the layout exists only in the game code and is reproduced here) |
-| Fossils (desert, swamp) | BDS bones; the plugin adds ores (coal, and diamonds deeper down) |
-| Coral reefs (warm ocean) | BDS shape; color, plants, and sea pickles are randomized |
-| Desert pyramid, jungle temple, witch hut, monument | **Not generated:** BDS has no templates for them |
-
-> [!NOTE]
-> Structure generation is partial: chests have no loot, villagers and mobs do not spawn, and structure processors for moss, cracks, and zombie villages are not applied. Waterlogging is ignored, and the translator skips block states the target PocketMine API does not provide.
->
-> Fossil and coral reef locations are chosen from the world seed because Cubiomes does not provide their placement positions; they therefore differ from Java. Mansions use Java's locations for the same seed when terrain is at least Y=60, but their room layouts differ. BDS does not provide jigsaw pool lists or weights, so village pools are inferred from directories and pieces are chosen equally. Villages look vanilla but do not match Java exactly.
-
-Blocks with block entities (chests, beds, pots) receive their block entities on the main thread after chunk generation. The first planning pass for a large structure takes about 60–100 ms (once per structure).
-
 ## API
 
 ```php
